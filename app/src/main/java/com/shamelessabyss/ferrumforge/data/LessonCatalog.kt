@@ -1,0 +1,111 @@
+package com.shamelessabyss.ferrumforge.data
+
+object LessonCatalog {
+    val lessons = listOf(
+        RustLesson(
+            id = "first-program",
+            chapter = "Stage I · The First Spark",
+            title = "Your first Rust program",
+            durationMinutes = 7,
+            concept = "A Rust program starts at main",
+            explanation = "Rust begins running a binary at the main function. The braces mark the function body. A function call such as println! writes a line of text to standard output.",
+            example = "fn main() {\n    println!(\"Hello, Rust!\");\n}",
+            expectedBehavior = "The program writes Hello, Rust! followed by a newline.",
+            exercise = "Change the message so the program greets you by name.",
+            hint = "Keep the quotation marks around the text and the semicolon after the call.",
+            quizQuestion = "Where does a Rust binary begin executing?",
+            quizOptions = listOf("At the first line of the file", "In the main function", "At the first println! macro"),
+            correctOption = 1
+        ),
+        RustLesson(
+            id = "printing",
+            chapter = "Stage I · The First Spark",
+            title = "Printing with println!",
+            durationMinutes = 6,
+            concept = "Macros are invoked with an exclamation mark",
+            explanation = "println! is a macro, not an ordinary function. The exclamation mark is part of the syntax. It formats values and appends a newline. A semicolon ends this statement.",
+            example = "fn main() {\n    let learner = \"Rustacean\";\n    println!(\"Welcome, {}!\", learner);\n}",
+            expectedBehavior = "The placeholder {} is replaced by the value of learner.",
+            exercise = "Add a second println! line that prints a short reason you want to learn Rust.",
+            hint = "Each println! call can be its own statement inside main.",
+            quizQuestion = "What does the exclamation mark in println! tell you?",
+            quizOptions = listOf("It is a compiler error", "It is a macro invocation", "It makes the value mutable"),
+            correctOption = 1
+        ),
+        RustLesson(
+            id = "variables",
+            chapter = "Stage I · The First Spark",
+            title = "Binding values with let",
+            durationMinutes = 8,
+            concept = "Variables are immutable by default",
+            explanation = "A let binding gives a value a name. Rust makes bindings immutable by default, which means the binding cannot be assigned a different value later unless you ask for mutability with mut.",
+            example = "fn main() {\n    let temperature = 21;\n    println!(\"{} degrees\", temperature);\n}",
+            expectedBehavior = "The binding temperature holds the integer 21 for this scope.",
+            exercise = "Create a let binding named favorite_number and print it.",
+            hint = "Use let name = value; and choose a type that fits a whole number.",
+            quizQuestion = "Can a plain let binding be reassigned?",
+            quizOptions = listOf("Yes, every binding is mutable", "No, it is immutable by default", "Only inside println!"),
+            correctOption = 1
+        ),
+        RustLesson(
+            id = "mutability",
+            chapter = "Stage I · The First Spark",
+            title = "Choosing mutability",
+            durationMinutes = 8,
+            concept = "Use mut when a binding needs to change",
+            explanation = "Add mut after let when you intentionally need to assign a new value to the same binding. Mutability is explicit, making changes easier to spot while reading code.",
+            example = "fn main() {\n    let mut fuel = 3;\n    fuel = fuel + 1;\n    println!(\"Fuel: {}\", fuel);\n}",
+            expectedBehavior = "The value of fuel changes from 3 to 4, then prints as Fuel: 4.",
+            exercise = "Start a mutable counter at zero, add one, then print the result.",
+            hint = "The mut keyword belongs in the binding: let mut counter = 0;.",
+            quizQuestion = "Where does mut go when declaring a mutable binding?",
+            quizOptions = listOf("Before fn", "Between let and the binding name", "After the semicolon"),
+            correctOption = 1
+        ),
+        RustLesson(
+            id = "types",
+            chapter = "Stage I · The First Spark",
+            title = "A first look at types",
+            durationMinutes = 9,
+            concept = "Types describe which values a place can hold",
+            explanation = "Rust can infer many types from the value and how it is used. Whole numbers such as 12 are integer literals; true and false are booleans; quoted text is a string literal. Explicit annotations are available when inference needs help.",
+            example = "fn main() {\n    let count: u32 = 12;\n    let ready: bool = true;\n    println!(\"{} {}\", count, ready);\n}",
+            expectedBehavior = "The output contains 12 and true separated by a space.",
+            exercise = "Add a binding named score with an explicit unsigned 32-bit integer type.",
+            hint = "Write the type after a colon in the binding pattern.",
+            quizQuestion = "Which type represents true or false?",
+            quizOptions = listOf("bool", "String", "char"),
+            correctOption = 0
+        ),
+        RustLesson(
+            id = "functions",
+            chapter = "Stage II · Shaping the Metal",
+            title = "Functions and parameters",
+            durationMinutes = 10,
+            concept = "Functions name reusable work",
+            explanation = "Declare a function with fn, give each parameter a name and type, and write a return type after -> when the function returns a value. The final expression in a block can be returned without a semicolon.",
+            example = "fn double(value: i32) -> i32 {\n    value * 2\n}\n\nfn main() {\n    println!(\"{}\", double(4));\n}",
+            expectedBehavior = "double returns 8, which main prints.",
+            exercise = "Write a function that adds two i32 values and returns their sum.",
+            hint = "The final expression is value_a + value_b with no trailing semicolon.",
+            quizQuestion = "How do you mark a function's return type?",
+            quizOptions = listOf("After a colon", "After an arrow ->", "Inside angle brackets only"),
+            correctOption = 1
+        ),
+        RustLesson(
+            id = "ownership-intro",
+            chapter = "Stage III · The Borrower's Trial",
+            title = "The ownership idea",
+            durationMinutes = 12,
+            concept = "Each value has one owner at a time",
+            explanation = "Rust tracks who owns a value so it can manage memory without a garbage collector. Moving a String transfers ownership to a new binding. The old binding can no longer be used after the move. This lesson introduces the model; it is not a runtime memory visualizer.",
+            example = "fn main() {\n    let first = String::from(\"forge\");\n    let second = first;\n    println!(\"{}\", second);\n}",
+            expectedBehavior = "The String is moved to second; the program prints forge. Using first after the move would be rejected by the compiler.",
+            exercise = "Add a second String binding and predict which name owns the value after the assignment.",
+            hint = "String is not Copy. The assignment transfers ownership rather than making an automatic deep copy.",
+            quizQuestion = "After let second = first for a String, which binding owns the value?",
+            quizOptions = listOf("Both bindings", "second", "Neither binding"),
+            correctOption = 1
+        )
+    )
+}

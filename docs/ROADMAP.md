@@ -1,0 +1,34 @@
+# Roadmap
+
+## P0 — make the source build verifiable
+
+- Run CI on the current commit and resolve every compile, test, lint, and dependency-resolution failure.
+- Add and validate the Gradle Wrapper.
+- Add Compose UI tests and persistence tests; review adaptive layouts and accessibility.
+
+## P0 — genuine Rust execution feasibility
+
+- Prototype a pinned Rust toolchain and `wasm32-wasip1` output with a minimal and representative dependency suite.
+- Build WAMR for supported Android ABIs and connect stdin/stdout/stderr, exit status, host capability grants, execution termination, and resource caps.
+- Decide honestly whether compilation occurs inside the app, in a separately installed environment, or in an explicit self-hosted service. No route may be silently substituted.
+- Test on supported API levels and actual Android devices. Do not ship an execution screen until novel user-authored Rust is compiled by real rustc and executed by the documented backend.
+
+## P1 — complete local application foundations
+
+- Add Room-backed project metadata, DataStore settings, Storage Access Framework import/export, archive validation, restore/recovery, and project/favorite management.
+- Improve the editor with tested syntax highlighting, line numbers, bracket behavior, search, tabs, diagnostics integration, and keyboard accessory.
+- Expand the reviewed curriculum toward the mission's 100 lesson and 20 project target.
+- Add Bellatrix's reviewed diagnostic map, explain-selection flow, progressive hints, and accessible animation settings.
+
+## P1 — security and release readiness
+
+- Perform dependency/license and secret-scanning audits.
+- Define and test the source-code sandbox, network default-deny behavior, quotas, cancellation, and storage retention.
+- Produce actual screenshots from a running build and validate foldable/tablet layouts on appropriate infrastructure.
+- Benchmark startup, APK size, toolchain storage, memory use, and compile performance; report only measured values.
+- Create an owner-controlled production signing key through a secure process; retain owner access and never commit the key.
+- Build, zip-align, sign, verify, and install the final release APK before creating a non-draft, non-prerelease stable tag.
+
+## Stable release gate
+
+Do not publish `v1.0.0` or a production APK until real Rust compilation/execution, automated tests, security/privacy review, actual screenshots, owner-controlled signing, signature verification, checksum generation, and exact artifact installation have all passed. The current repository does not satisfy this gate.

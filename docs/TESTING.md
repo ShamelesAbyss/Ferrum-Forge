@@ -1,0 +1,19 @@
+# Testing
+
+## Automated tests in this source milestone
+
+`LessonCatalogTest` checks unique lesson identifiers, minimum catalog count, non-empty exercise fields, valid quiz answer indices, a supported ownership diagnostic explanation, and the assistant's rule-based scope disclosure.
+
+The Android GitHub Actions workflow runs unit tests, Android lint, and a debug assembly. Results should be treated as unknown until a workflow run on the pushed commit has completed successfully.
+
+## Not yet covered
+
+There are no instrumentation or UI tests yet for navigation, project creation, persistence after process death, rotation, adaptive layouts, font scaling, theme behavior, import/export, external links, low-memory behavior, or accessibility. There are no compiler/execution tests because no compiler backend exists.
+
+## Environment test status
+
+The current Windows computer has no modern JDK/Android SDK and exposes no ADB device. The connected phone is a GrapheneOS device linked only for messaging; no ADB or installation channel is available in this task. No emulator or physical-device execution has been performed. Do not describe this as device-tested.
+
+## Required compiler validation before release
+
+Tests must include previously unseen valid source, syntax/type/ownership/borrowing failures, standard input/output/error, exit status, unit tests, multiple files, Cargo dependencies, cancellation of infinite loops, time and memory limits, output caps, offline operation, and network-failure behavior. Validate the exact production release artifact.

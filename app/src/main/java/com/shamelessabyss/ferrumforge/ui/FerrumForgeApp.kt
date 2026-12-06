@@ -1,0 +1,595 @@
+package com.shamelessabyss.ferrumforge.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import com.shamelessabyss.ferrumforge.R
+import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
+import com.shamelessabyss.ferrumforge.data.LessonCatalog
+import com.shamelessabyss.ferrumforge.data.LocalProject
+import com.shamelessabyss.ferrumforge.data.LocalProjectStore
+import com.shamelessabyss.ferrumforge.data.ProgressStore
+import com.shamelessabyss.ferrumforge.data.RustCoach
+import com.shamelessabyss.ferrumforge.data.RustLesson
+import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
+import kotlinx.coroutines.launch
+
+private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+
+private enum class ForgeRoute(val label: String, val marker: String) {
+    ACADEMY("Academy", "A"), FORGE("Forge", "F"), PROJECTS("Projects", "P"),
+    TERMINAL("Terminal", "T"), LIBRARY("Library", "L"), BELLATRIX("Bellatrix", "B")
+}
+
+@Composable
+fun FerrumForgeApp(context: Context) {
+    var darkTheme by rememberSaveable { mutableStateOf(true) }
+    ForgeTheme(darkTheme = darkTheme) {
+        ForgeMainContent(
+            context = context,
+            darkTheme = darkTheme,
+            onToggleTheme = { darkTheme = !darkTheme }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme: () -> Unit) {
+    var route by rememberSaveable { mutableStateOf(ForgeRoute.ACADEMY.name) }
+    var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorText by rememberSaveable { mutableStateOf(STARTER_SOURCE) }
+    var activeProjectFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
+    val selectedRoute = ForgeRoute.valueOf(route)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(context) {
+        if (route == ForgeRoute.ACADEMY.name && editorText == STARTER_SOURCE) {
+            editorText = LocalProjectStore.readDraft(context)
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val expanded = maxWidth >= 760.dp
+        Scaffold(
+            contentWindowInsets = WindowInsets.navigationBars,
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("FERRUM FORGE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
+                            Text("Learn. Write. Compile. Create.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    navigationIcon = {
+                        Box(
+                            Modifier.padding(start = 12.dp).size(38.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
+                            contentAlignment = Alignment.Center
+                        ) { Text("FF", color = Color(0xFF10141C), fontWeight = FontWeight.Black, fontSize = 13.sp) }
+                    },
+                    actions = {
+                        TextButton(onClick = { route = ForgeRoute.TERMINAL.name; lessonId = null }) { Text("Shell") }
+                        TextButton(onClick = onToggleTheme) { Text(if (darkTheme) "Light" else "Dark") }
+                    },
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                )
+            },
+            bottomBar = {
+                if (!expanded) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        listOf(ForgeRoute.ACADEMY, ForgeRoute.FORGE, ForgeRoute.PROJECTS, ForgeRoute.LIBRARY, ForgeRoute.BELLATRIX).forEach { item ->
+                            NavigationBarItem(
+                                selected = selectedRoute == item,
+                                onClick = { route = item.name; lessonId = null },
+                                icon = { RouteGlyph(item.marker, selectedRoute == item) },
+                                label = { Text(item.label, maxLines = 1, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { contentPadding ->
+            Row(Modifier.fillMaxSize().padding(contentPadding)) {
+                if (expanded) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        ForgeRoute.entries.forEach { item ->
+                            NavigationRailItem(
+                                selected = selectedRoute == item,
+                                onClick = { route = item.name; lessonId = null },
+                                icon = { RouteGlyph(item.marker, selectedRoute == item) },
+                                label = { Text(item.label) },
+                                alwaysShowLabel = false
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    when (selectedRoute) {
+                        ForgeRoute.ACADEMY -> AcademyPage(
+                            completedIds = completed,
+                            selectedLesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
+                            onSelectLesson = { lessonId = it.id },
+                            onBack = { lessonId = null },
+                            onComplete = { id -> scope.launch { ProgressStore.markLessonComplete(context, id) } },
+                            onOpenInForge = { source -> editorText = source; activeProjectFolder = null; lessonId = null; route = ForgeRoute.FORGE.name }
+                        )
+                        ForgeRoute.FORGE -> ForgePage(context, editorText, activeProjectFolder, onEditorChange = { editorText = it })
+                        ForgeRoute.PROJECTS -> ProjectsPage(
+                            context = context,
+                            onOpenProject = { project, source -> editorText = source; activeProjectFolder = project.folder; route = ForgeRoute.FORGE.name; lessonId = null }
+                        )
+                        ForgeRoute.TERMINAL -> TerminalPage()
+                        ForgeRoute.LIBRARY -> LibraryPage(context)
+                        ForgeRoute.BELLATRIX -> BellatrixPage()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteGlyph(mark: String, selected: Boolean) {
+    Box(
+        Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(mark, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun AcademyPage(
+    completedIds: Set<String>,
+    selectedLesson: RustLesson?,
+    onSelectLesson: (RustLesson) -> Unit,
+    onBack: () -> Unit,
+    onComplete: (String) -> Unit,
+    onOpenInForge: (String) -> Unit
+) {
+    if (selectedLesson != null) {
+        LessonDetail(selectedLesson, completedIds.contains(selectedLesson.id), onBack, onComplete, onOpenInForge)
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            HeroCard(
+                eyebrow = "OFFLINE RUST ACADEMY",
+                title = "Start with one line.\nBuild from there.",
+                body = "Short, hands-on lessons. Clear explanations. Your progress stays on this device.",
+                accent = MaterialTheme.colorScheme.secondary
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("${completedIds.size}", "completed", Modifier.weight(1f))
+                MetricCard("${LessonCatalog.lessons.size}", "starter lessons", Modifier.weight(1f))
+                MetricCard("0", "compiler runs", Modifier.weight(1f))
+            }
+        }
+        item {
+            SectionTitle("The First Spark", "A first path through Rust fundamentals")
+        }
+        items(LessonCatalog.lessons) { lesson ->
+            LessonRow(lesson, completedIds.contains(lesson.id), onClick = { onSelectLesson(lesson) })
+        }
+        item {
+            Text("More chapters are planned. This build currently contains ${LessonCatalog.lessons.size} authored lessons.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun LessonDetail(
+    lesson: RustLesson,
+    isComplete: Boolean,
+    onBack: () -> Unit,
+    onComplete: (String) -> Unit,
+    onOpenInForge: (String) -> Unit
+) {
+    var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
+    var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    var owner by rememberSaveable(lesson.id) { mutableStateOf("first") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        TextButton(onClick = onBack) { Text("←  Back to lessons") }
+        Text(lesson.chapter.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text(lesson.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("${lesson.durationMinutes} min  ·  ${lesson.concept}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ForgeCard {
+            Text("THE IDEA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(lesson.explanation, style = MaterialTheme.typography.bodyLarge)
+        }
+        ForgeCard {
+            Text("RUST EXAMPLE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            CodeBlock(lesson.example)
+            Text("Expected behavior", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium)
+            Text("The example is instructional text; this build does not execute it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (lesson.id == "ownership-intro") {
+            OwnershipDemo(owner = owner, onMove = { owner = if (owner == "first") "second" else "first" })
+        }
+        ForgeCard {
+            Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(lesson.exercise, style = MaterialTheme.typography.bodyLarge)
+            Text("Hint: ${lesson.hint}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { onOpenInForge(lesson.example) }, modifier = Modifier.fillMaxWidth()) { Text("Open example in Forge") }
+        }
+        ForgeCard {
+            Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text(lesson.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            lesson.quizOptions.forEachIndexed { index, option ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.RadioButton(selected = chosen == index, onClick = { chosen = index; checked = false })
+                    Text(option, modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (checked) {
+                Text(
+                    if (chosen == lesson.correctOption) "Correct. The explanation above is the key idea." else "Not quite. Revisit the explanation and try again.",
+                    color = if (chosen == lesson.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Button(onClick = { checked = true }, enabled = chosen >= 0, modifier = Modifier.fillMaxWidth()) { Text("Check answer") }
+        }
+        Button(
+            onClick = { onComplete(lesson.id) },
+            enabled = !isComplete && chosen == lesson.correctOption,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (isComplete) "Lesson complete" else "Complete lesson") }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun OwnershipDemo(owner: String, onMove: () -> Unit) {
+    ForgeCard {
+        Text("SIMPLIFIED OWNERSHIP MODEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+        Text("A teaching diagram, not a live view of runtime memory.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OwnerCell("first", owns = owner == "first", modifier = Modifier.weight(1f))
+            Text("→", color = MaterialTheme.colorScheme.secondary, fontSize = 22.sp)
+            OwnerCell("second", owns = owner == "second", modifier = Modifier.weight(1f))
+        }
+        Text("String ownership currently belongs to $owner.", style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = onMove, modifier = Modifier.fillMaxWidth()) { Text(if (owner == "first") "Move value to second" else "Reset to first") }
+    }
+}
+
+@Composable
+private fun OwnerCell(label: String, owns: Boolean, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp))
+            .background(if (owns) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, if (owns) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(label, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        Text(if (owns) "owns String" else "moved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit) {
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Text(if (complete) "✓" else "${lesson.durationMinutes}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(lesson.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(lesson.concept, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(if (complete) "DONE" else "OPEN", style = MaterialTheme.typography.labelSmall, color = if (complete) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ForgePage(context: Context, editorText: String, projectFolder: String?, onEditorChange: (String) -> Unit) {
+    var saveMessage by remember { mutableStateOf("Saved locally in this app") }
+    LaunchedEffect(editorText, projectFolder) {
+        kotlinx.coroutines.delay(450)
+        saveMessage = try {
+            if (projectFolder == null) LocalProjectStore.saveDraft(context, editorText)
+            else LocalProjectStore.saveProjectMain(context, projectFolder, editorText)
+            if (projectFolder == null) "Draft saved in app-private storage" else "Cargo src/main.rs saved in app-private storage"
+        } catch (_: Exception) {
+            if (projectFolder == null) "Draft save failed — copy your code before leaving" else "Project source save failed — copy your code before leaving"
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("main.rs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(saveMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(12.dp)) {
+                Text(if (projectFolder == null) "Single-file editor · autosave · app-private draft" else "Cargo project source · autosave · app-private storage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = editorText,
+                    onValueChange = onEditorChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 15,
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface),
+                    label = { Text("Write Rust source") }
+                )
+            }
+        }
+        ForgeCard {
+            Text("Compiler status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("No rustc/Cargo backend is packaged or connected in this build. Compile and Run are intentionally unavailable; no console output is simulated.", style = MaterialTheme.typography.bodyMedium)
+            Text("Your code is stored locally and is not sent to a service.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        }
+    }
+}
+
+@Composable
+private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var projects by remember { mutableStateOf<List<LocalProject>>(emptyList()) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var showCreate by remember { mutableStateOf(false) }
+    var projectName by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Projects stay in this app until you export them.") }
+    LaunchedEffect(refresh) { projects = LocalProjectStore.listProjects(context) }
+    if (showCreate) {
+        AlertDialog(
+            onDismissRequest = { showCreate = false },
+            title = { Text("New Cargo project") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Creates Cargo.toml, src/main.rs, and README.md locally.")
+                    OutlinedTextField(value = projectName, onValueChange = { projectName = it }, label = { Text("Project name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val result = LocalProjectStore.createProject(context, projectName)
+                        status = result.fold({ "Created ${it.name} in app-private storage." }, { it.message ?: "Project creation failed." })
+                        projectName = ""
+                        showCreate = false
+                        refresh++
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } }
+        )
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { HeroCard("PROJECT WORKSHOP", "Real project files.\nKept on your device.", "Create a conventional Cargo layout that you can later export or open in a desktop Rust toolchain.", MaterialTheme.colorScheme.secondary) }
+        item { Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) { Text("+  New Cargo project") } }
+        item { Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (projects.isEmpty()) {
+            item { ForgeCard { Text("No projects yet", style = MaterialTheme.typography.titleMedium); Text("Create a project to add Cargo.toml and src/main.rs.", style = MaterialTheme.typography.bodyMedium) } }
+        }
+        items(projects, key = { it.folder }) { project ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(project.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Cargo.toml  ·  src/main.rs  ·  README.md", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val source = runCatching { LocalProjectStore.readMain(context, project) }.getOrDefault("")
+                                onOpenProject(project, source)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Open src/main.rs in Forge") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalPage() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        HeroCard("FORGE SHELL", "An honest terminal starts with real tools.", "This screen is reserved for verified Rust/Cargo integration.", MaterialTheme.colorScheme.tertiary)
+        ForgeCard {
+            Text("Backend not installed", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("This source build does not include rustc, Cargo, a WASI runtime, or a remote build service. Commands such as cargo run and rustc --version are not enabled.", style = MaterialTheme.typography.bodyMedium)
+            Text("No fabricated compiler version, build result, or program output is shown.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+        }
+        ForgeCard {
+            Text("Why this is a hard boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Android restricts launching a native executable written into an app's writable home directory for modern target SDKs. A sandboxed WASI route is under investigation; this screen will stay unavailable until a real backend is integrated and tested.", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun LibraryPage(context: Context) {
+    val articles = listOf(
+        KnowledgeArticle("Rust Book", "The official book for learning Rust, linked for online reading.", "https://doc.rust-lang.org/book/"),
+        KnowledgeArticle("Rust by Example", "Runnable examples that introduce Rust language features.", "https://doc.rust-lang.org/rust-by-example/"),
+        KnowledgeArticle("Rust Standard Library", "Reference documentation for std types and functions.", "https://doc.rust-lang.org/std/"),
+        KnowledgeArticle("Cargo Book", "Official reference for Cargo projects, dependencies, and commands.", "https://doc.rust-lang.org/cargo/"),
+        KnowledgeArticle("Ownership quick reference", "A local reminder: each value has one owner; borrowing provides temporary access; references must obey Rust's aliasing rules."),
+        KnowledgeArticle("Error handling quick reference", "Option expresses presence or absence. Result expresses success or failure. Handle both cases or propagate errors explicitly.")
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { HeroCard("OFFLINE-FRIENDLY LIBRARY", "A reference shelf for the road.", "Core reminders are bundled. Official books and API references open in your browser when you choose.", MaterialTheme.colorScheme.secondary) }
+        items(articles) { article ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(article.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(article.summary, style = MaterialTheme.typography.bodyMedium)
+                    if (article.url != null) {
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }) { Text("Open official resource") }
+                    }
+                }
+            }
+        }
+        item { Text("The links require connectivity. This app does not download or mirror third-party books.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun BellatrixPage() {
+    var question by rememberSaveable { mutableStateOf("") }
+    var answer by rememberSaveable { mutableStateOf("I am Bellatrix's offline guide. Ask about ownership, borrowing, mutability, functions, Option, Result, or a supported diagnostic code.") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ForgeCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Image(painterResource(R.drawable.bellatrix_mascot), contentDescription = "Bellatrix, a black cat with violet eyes", modifier = Modifier.size(100.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Bellatrix", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Your patient, curious coding companion", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        HeroCard("OFFLINE COMPANION", "Compiler errors are clues.", "This version uses curated local rules. It is not a generative AI model and does not send source code anywhere.", MaterialTheme.colorScheme.secondary)
+        ForgeCard {
+            Text("Ask Bellatrix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("A Rust question or diagnostic") })
+            Button(onClick = { if (question.isNotBlank()) answer = RustCoach.explain(question) }, modifier = Modifier.fillMaxWidth()) { Text("Explain offline") }
+        }
+        ForgeCard {
+            Text("BELLATRIX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text(answer, style = MaterialTheme.typography.bodyLarge)
+        }
+        Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HeroCard(eyebrow: String, title: String, body: String, accent: Color) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(accent.copy(alpha = 0.16f), MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface))).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(eyebrow, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp, color = accent, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ForgeCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+private fun CodeBlock(code: String) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0F15)).padding(14.dp)) {
+        Text(code, color = Color(0xFFB6A6FC), fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
+    }
+}
+
+@Composable
+private fun MetricCard(value: String, caption: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
