@@ -9,6 +9,8 @@
 
 The checked-in Gradle Wrapper downloads Gradle 9.6.0 and verifies its official SHA-256 checksum; no system Gradle installation is required. The version choices follow the [AGP 9.5 release notes](https://developer.android.com/build/releases/agp-9-5-0-release-notes) and [Compose compiler setup guidance](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler). Compose is configured with the Kotlin Compose compiler Gradle plugin.
 
+The dependency catalog pins Compose BOM 2026.06.01, Activity Compose 1.12.0, and Lifecycle Compose 2.10.0 for the API 36 build. A prior CI attempt with the newer catalog resolved Compose 1.13.1, Material 3 1.5.0, Core 1.19.0, and Lifecycle 2.11.1 artifacts whose AAR metadata required API 37 or 37.1. The API 36 target was kept rather than bypassing AAR checks; the selected Compose 1.11.4 and Material 3 1.4.0 AARs declare a minimum compile SDK of 35. CI must still pass before this dependency set is considered build-verified.
+
 ## Build and test
 
 From the repository root, after installing and accepting the Android SDK package licenses:
