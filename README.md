@@ -31,7 +31,7 @@ No runtime screenshots are included yet. We will add screenshots only after a bu
 
 ## Build requirements
 
-The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.6.0, JDK 17, compile SDK 37, and Android build tools 36.0.0. The checked-in Gradle Wrapper pins the Gradle distribution and verifies its official SHA-256 checksum. Install JDK 17 and the Android SDK components with their official licenses accepted, then run:
+The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.6.0, JDK 17, compile/target SDK 36, and Android build tools 36.0.0. The checked-in Gradle Wrapper pins the Gradle distribution and verifies its official SHA-256 checksum. Install JDK 17 and the Android SDK components with their official licenses accepted, then run:
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug

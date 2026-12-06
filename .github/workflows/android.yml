@@ -33,7 +33,7 @@ jobs:
       - name: Install required SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Run unit tests, lint, and assemble debug
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug

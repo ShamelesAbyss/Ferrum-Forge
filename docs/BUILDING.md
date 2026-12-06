@@ -3,7 +3,7 @@
 ## Requirements
 
 - JDK 17 (the Android Gradle Plugin 9.5.x requirement)
-- Android SDK Platform 37
+- Android SDK Platform 36
 - Android SDK Build Tools 36.0.0
 - Internet access during the first Gradle dependency resolution unless dependencies are pre-cached
 
