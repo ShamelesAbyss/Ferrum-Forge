@@ -27,7 +27,8 @@ class RustEditorBehaviorTest {
             tokens.map { it.kind }
         )
         assertTrue(tokens.all { it.start >= 0 && it.end <= source.length && it.start < it.end })
-        assertEquals("println!", source.substring(tokens[5].start, tokens[5].end))
+        val macro = tokens.single { it.kind == RustTokenKind.MACRO }
+        assertEquals("println!", source.substring(macro.start, macro.end))
     }
 
     @Test
