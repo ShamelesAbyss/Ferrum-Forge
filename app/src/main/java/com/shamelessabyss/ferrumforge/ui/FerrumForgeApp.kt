@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import com.shamelessabyss.ferrumforge.R
 import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
+import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
@@ -428,6 +429,7 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
 private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<LocalProject>>(emptyList()) }
+    val completedChallenges by ChallengeProgressStore.completedIds(context).collectAsState(initial = emptySet())
     var refresh by remember { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
@@ -481,7 +483,11 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
             }
         }
     }
-    LaunchedEffect(refresh) { projects = LocalProjectStore.listProjects(context) }
+    LaunchedEffect(refresh) {
+        runCatching { LocalProjectStore.listProjects(context) }
+            .onSuccess { projects = it }
+            .onFailure { status = it.message ?: "Could not load projects." }
+    }
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { showCreate = false },
@@ -526,6 +532,18 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(project.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Cargo.toml  ·  src/main.rs  ·  README.md", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val result = LocalProjectStore.setFavorite(context, project.folder, !project.isFavorite)
+                                result.fold(
+                                    { status = if (project.isFavorite) "Removed ${project.name} from favorites." else "Added ${project.name} to favorites."; refresh++ },
+                                    { status = it.message ?: "Could not update project favorite." }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (project.isFavorite) "Remove from favorites" else "Add to favorites") }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
@@ -545,9 +563,28 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                 }
             }
         }
-        item { SectionTitle("20 project challenges", "Guided briefs · this build does not compile or run code") }
+        item {
+            SectionTitle(
+                "20 project challenges",
+                "${completedChallenges.size} marked complete · self-reported · no code execution"
+            )
+        }
         items(ProjectChallengeCatalog.challenges, key = { "challenge:${it.id}" }) { challenge ->
-            ProjectChallengeCard(challenge)
+            ProjectChallengeCard(
+                challenge = challenge,
+                isCompleted = challenge.id in completedChallenges,
+                onToggleCompleted = {
+                    scope.launch {
+                        runCatching {
+                            ChallengeProgressStore.setCompleted(
+                                context,
+                                challenge.id,
+                                challenge.id !in completedChallenges
+                            )
+                        }.onFailure { status = it.message ?: "Could not update challenge progress." }
+                    }
+                }
+            )
         }
     }
 }
@@ -559,7 +596,7 @@ private fun documentDisplayName(context: Context, uri: Uri): String? = runCatchi
 }.getOrNull()
 
 @Composable
-private fun ProjectChallengeCard(challenge: ProjectChallenge) {
+private fun ProjectChallengeCard(challenge: ProjectChallenge, isCompleted: Boolean, onToggleCompleted: () -> Unit) {
     var expanded by rememberSaveable(challenge.id) { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -573,6 +610,9 @@ private fun ProjectChallengeCard(challenge: ProjectChallenge) {
                 }
             }
             Text(challenge.brief, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onToggleCompleted) {
+                Text(if (isCompleted) "Clear completion mark" else "Mark as complete")
+            }
             if (expanded) {
                 Text("Build requirements", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 challenge.requirements.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }

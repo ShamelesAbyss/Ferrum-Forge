@@ -16,10 +16,10 @@
 
 ## P1 — complete local application foundations
 
-- Add Room-backed project metadata and project/favorite management; the current app still uses local files and DataStore rather than Room.
+- Room now stores project metadata, favorites, and self-reported challenge completion; keep file contents in app-private storage and lesson progress in DataStore.
 - Test bounded Storage Access Framework ZIP import/export, restore/recovery, archive edge cases, and behavior across process interruption.
 - Improve the editor with tested syntax highlighting, line numbers, bracket behavior, search, tabs, diagnostics integration, and keyboard accessory.
-- The app now contains 20 distinct project briefs with requirements and completion checks; add challenge progress tracking and validate the UI on phone, tablet, and foldable layouts.
+- The app now contains 20 distinct project briefs with requirements and completion checks, plus Room-backed self-reported completion marks; validate the UI on phone, tablet, and foldable layouts.
 - Add Bellatrix's reviewed diagnostic map, explain-selection flow, progressive hints, and accessible animation settings.
 
 ## P1 — security and release readiness
