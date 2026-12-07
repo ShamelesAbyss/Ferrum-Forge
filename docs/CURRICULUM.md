@@ -1,21 +1,28 @@
-# Curriculum
+# Curriculum and Project Challenges
 
-## Current authored lessons
+## Current lesson catalog
 
-The bundled catalog contains seven lessons. Each includes an explanation, Rust example, expected behavior, exercise, hint, and a three-choice knowledge check:
+The canonical source is [`curriculum/lessons.json`](curriculum/lessons.json). `tools/generate_lesson_catalog.py` validates its structure and generates the checked-in Kotlin runtime catalog. Its `--check` mode verifies that the generated source is current; Android CI runs that check before build tasks.
 
-1. Your first Rust program
-2. Printing with `println!`
-3. Binding values with `let`
-4. Choosing mutability
-5. A first look at types
-6. Functions and parameters
-7. The ownership idea
+The catalog contains 101 authored lessons in ten ordered stages:
 
-Lesson completion is stored locally. The examples are instructional text and are not executed in this build. The ownership lesson includes a simplified ownership-transfer diagram that is explicitly not a runtime memory inspector.
+1. Stage I — The First Spark
+2. Stage II — Shaping the Metal
+3. Stage III — The Borrower’s Trial
+4. Stage IV — Modeling the World
+5. Stage V — Collections and Flow
+6. Stage VI — Reliable Programs
+7. Stage VII — Reusable Abstractions
+8. Stage VIII — Shared Tools
+9. Stage IX — Async and I/O
+10. Stage X — Finish and Craft
 
-## Expansion plan
+Each lesson includes a concept, explanation, Rust example, expected behavior, exercise, hint, and three-choice knowledge check. Completion is stored locally. Structural tests check the minimum count, ten stages, unique slugs and titles, required fields, quiz option distinctness, and answer indexes.
 
-The next chapters should cover expressions, conditionals, loops, collections, scope, borrowing, slices, structs, enums, modules, Cargo, `Option`, `Result`, traits, iterators, closures, smart pointers, threads, asynchronous Rust, tests, documentation, and optimization. Real-world project tracks should be added only when each project has a verified execution capability and a correct expected result.
+Examples and expected behavior are instructional content only. This app build does not compile or execute Rust, and the ownership illustration is not a runtime memory inspector.
 
-The mission brief sets a target of 100 substantive lessons and 20 projects. This source milestone does not meet that target. Lesson counts must reflect reviewed content, not repeated or auto-generated padding.
+## Project challenges
+
+`ProjectChallengeCatalog.kt` contains 20 distinct guided briefs. Each has a difficulty, time estimate, project brief, at least three build requirements, explicit completion checks, and Rust concepts to practice. The Projects screen displays these as expandable cards.
+
+These are learning specifications, not prebuilt Cargo projects, compiler tests, or claims that example code runs. Challenge completion is not yet persisted, and no challenge is automatically applied to or allowed to overwrite a learner’s code.

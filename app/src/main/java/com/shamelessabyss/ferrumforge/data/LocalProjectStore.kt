@@ -4,26 +4,27 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 object LocalProjectStore {
     private const val PROJECTS_DIR = "projects"
     private const val DRAFTS_DIR = "drafts"
+    private const val IMPORTS_DIR = ".project-imports"
+    private val importLock = Any()
 
     suspend fun createProject(context: Context, requestedName: String): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeName = requestedName.trim()
-                .replace(Regex("[^A-Za-z0-9_-]+"), "-")
-                .trim('-')
-                .take(48)
-                .ifBlank { "rust-project" }
-            val appRoot = context.filesDir.canonicalFile
-            val root = File(appRoot, PROJECTS_DIR)
-            check(root.exists() || root.mkdirs())
-            val canonicalRoot = root.canonicalFile
-            require(canonicalRoot.path.startsWith(appRoot.path + File.separator))
-            val project = File(canonicalRoot, safeName).canonicalFile
-            require(project.path.startsWith(canonicalRoot.path + File.separator))
+            val root = projectsRoot(context)
+            val safeName = sanitizeProjectName(requestedName)
+            val project = File(root, safeName).canonicalFile
+            require(project.path.startsWith(root.path + File.separator))
             require(!project.exists()) { "A project named $safeName already exists." }
+            check(project.mkdirs()) { "Could not create the project directory." }
             File(project, "src").mkdirs()
             File(project, "Cargo.toml").writeText(
                 "[package]\nname = \"${safeName.replace('-', '_')}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n",
@@ -39,7 +40,7 @@ object LocalProjectStore {
     }
 
     suspend fun listProjects(context: Context): List<LocalProject> = withContext(Dispatchers.IO) {
-        File(context.filesDir, PROJECTS_DIR)
+        projectsRoot(context)
             .listFiles()
             .orEmpty()
             .filter { it.isDirectory && File(it, "Cargo.toml").isFile }
@@ -48,20 +49,58 @@ object LocalProjectStore {
     }
 
     suspend fun readMain(context: Context, project: LocalProject): String = withContext(Dispatchers.IO) {
-        val root = File(project.folder).canonicalFile
-        val projectsRoot = File(context.filesDir, PROJECTS_DIR).canonicalFile
-        require(root.path.startsWith(projectsRoot.path + File.separator))
+        val root = safeProjectRoot(context, project.folder)
         File(root, "src/main.rs").takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty()
     }
 
     suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) = withContext(Dispatchers.IO) {
-        val projectsRoot = File(context.filesDir, PROJECTS_DIR).canonicalFile
-        val root = File(projectFolder).canonicalFile
-        require(root.path.startsWith(projectsRoot.path + File.separator))
+        val root = safeProjectRoot(context, projectFolder)
         val sourceFile = File(root, "src/main.rs").canonicalFile
         require(sourceFile.path.startsWith(root.path + File.separator))
         sourceFile.writeText(source, Charsets.UTF_8)
     }
+
+    internal suspend fun exportProject(context: Context, projectFolder: String, destination: OutputStream): Result<ProjectArchive.Summary> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ProjectArchive.exportProject(safeProjectRoot(context, projectFolder), destination)
+            }
+        }
+
+    suspend fun importProject(context: Context, source: InputStream, requestedName: String): Result<LocalProject> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                synchronized(importLock) {
+                    val appRoot = context.filesDir.canonicalFile
+                    val projects = projectsRoot(context)
+                    val importsRoot = File(appRoot, IMPORTS_DIR)
+                    check(importsRoot.exists() || importsRoot.mkdirs()) { "Could not create import staging directory." }
+                    val canonicalImportsRoot = importsRoot.canonicalFile
+                    require(canonicalImportsRoot.path.startsWith(appRoot.path + File.separator))
+                    val staging = File(canonicalImportsRoot, UUID.randomUUID().toString()).canonicalFile
+                    require(staging.path.startsWith(canonicalImportsRoot.path + File.separator))
+                    try {
+                        ProjectArchive.extractProject(source, staging)
+                        require(File(staging, "Cargo.toml").isFile) {
+                            "Archive must contain a top-level Cargo.toml file."
+                        }
+                        val baseName = sanitizeProjectName(requestedName)
+                        val name = uniqueProjectName(projects, baseName)
+                        val destination = File(projects, name)
+                        try {
+                            Files.move(staging.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                        } catch (_: AtomicMoveNotSupportedException) {
+                            Files.move(staging.toPath(), destination.toPath())
+                        }
+                        val canonicalDestination = destination.canonicalFile
+                        require(canonicalDestination.path.startsWith(projects.path + File.separator))
+                        LocalProject(name, canonicalDestination.absolutePath, canonicalDestination.lastModified())
+                    } finally {
+                        if (staging.exists()) staging.deleteRecursively()
+                    }
+                }
+            }
+        }
 
     suspend fun saveDraft(context: Context, source: String) = withContext(Dispatchers.IO) {
         val folder = File(context.filesDir, DRAFTS_DIR)
@@ -74,5 +113,41 @@ object LocalProjectStore {
             .takeIf { it.isFile }
             ?.readText(Charsets.UTF_8)
             ?: "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+    }
+
+    private fun projectsRoot(context: Context): File {
+        val appRoot = context.filesDir.canonicalFile
+        val projects = File(appRoot, PROJECTS_DIR)
+        check(projects.exists() || projects.mkdirs()) { "Could not create projects directory." }
+        val canonicalProjects = projects.canonicalFile
+        require(canonicalProjects.path.startsWith(appRoot.path + File.separator))
+        return canonicalProjects
+    }
+
+    private fun safeProjectRoot(context: Context, projectFolder: String): File {
+        val projects = projectsRoot(context)
+        val project = File(projectFolder).canonicalFile
+        require(project.path.startsWith(projects.path + File.separator)) { "Project is outside app-private storage." }
+        require(project.isDirectory && File(project, "Cargo.toml").isFile) { "Project is missing its Cargo.toml file." }
+        return project
+    }
+
+    private fun sanitizeProjectName(requestedName: String): String = requestedName
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .removeSuffix(".zip")
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_-]+"), "-")
+        .trim('-')
+        .take(48)
+        .ifBlank { "rust-project" }
+
+    private fun uniqueProjectName(projectsRoot: File, baseName: String): String {
+        if (!File(projectsRoot, baseName).exists()) return baseName
+        for (suffix in 2..9999) {
+            val candidate = "${baseName.take(43)}-$suffix"
+            if (!File(projectsRoot, candidate).exists()) return candidate
+        }
+        error("Could not choose a unique project name.")
     }
 }

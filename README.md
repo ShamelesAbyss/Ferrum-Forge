@@ -2,19 +2,21 @@
 
 ![Ferrum Forge banner](assets/repository-banner.png)
 
-**Learn. Write. Compile. Create.**
+**Learn. Write. Practice. Create.**
 
-Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a small offline-first academy, app-private Cargo project creation, a draft editor, an early rule-based companion, and a custom cat mascot named Bellatrix.
+Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an early rule-based companion, and a custom cat mascot named Bellatrix.
 
 > **Development status — not a stable release.** This repository is an early functional slice, not Ferrum Forge 1.0.0. It does not yet include a Rust compiler or execution backend, does not publish an APK, and has not been validated on a physical Android device. There is no `v1.0.0` release.
 
 ## What works in this source slice
 
 - Native Android UI written in Kotlin with Jetpack Compose and adaptive bottom/rail navigation.
-- Seven authored beginner lessons with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
+- 101 authored lessons grouped into ten stages, with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
 - A simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
 - A multiline Rust draft editor with debounced autosave to app-private storage.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
+- User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
+- 20 offline project briefs with concrete requirements and completion checks. They are guided prompts, not compiled or executed projects in this build.
 - A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It is not generative AI and does not modify code.
 - Dark and light palettes and separate navigation for Academy, Forge, Projects, Terminal, Library, and Bellatrix.
 - No analytics, advertising SDKs, API keys, or source-code upload. The app manifest currently requests no network permission.
@@ -31,13 +33,13 @@ No runtime screenshots are included yet. We will add screenshots only after a bu
 
 ## Build requirements
 
-The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.6.0, JDK 17, compile/target SDK 36, and Android build tools 36.0.0. The checked-in Gradle Wrapper pins the Gradle distribution and verifies its official SHA-256 checksum. Install JDK 17 and the Android SDK components with their official licenses accepted, then run:
+The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.9.3, JDK 17, compile/target SDK 36, and Android build tools 36.0.0. The checked-in Gradle Wrapper pins the Gradle distribution and verifies its official SHA-256 checksum. Install JDK 17 and the Android SDK components with their official licenses accepted, then run:
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
-See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. The wrapper is present but has not yet been executed locally; a verified production release build is still pending.
+See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. The wrapper was verified locally and a separate pure-JVM harness passed the catalog and archive unit tests; this Sandbox has no Android SDK, so Android build tasks for the current feature branch remain unverified. A verified production release build is still pending.
 
 ## Repository map
 
@@ -51,11 +53,11 @@ docs/                         Architecture, compiler research, curriculum and po
 
 ## Privacy and safety
 
-The app's source, draft, project files, and progress remain in app-private storage in this build. Backup is disabled. There is no compiler backend, remote build service, AI connection, analytics, or network permission. Official documentation links open only when the user taps them. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+The app's source, draft, project files, and progress remain in app-private storage in this build. Project archives leave or enter that storage only through a user-selected Storage Access Framework document. Backup is disabled. There is no compiler backend, remote build service, AI connection, analytics, or network permission. Official documentation links open only when the user taps them. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-The immediate priorities are to build the current source on a clean Android CI runner, add storage and adaptive-layout tests, evaluate a real Rust-to-WASI compiler/runtime path, and expand the tested curriculum. The release requirements, including owner-controlled production signing and actual device validation, are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+The immediate priorities are to pass the clean Android CI build for the current feature branch, add Room-backed project metadata and challenge progress, prototype a real Rust compiler/runtime path, and validate storage and adaptive layouts. The release requirements, including owner-controlled production signing and actual device validation, are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

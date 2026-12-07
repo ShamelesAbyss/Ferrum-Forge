@@ -8,19 +8,39 @@ import org.junit.Test
 
 class LessonCatalogTest {
     @Test
-    fun lessonsHaveUniqueIdsAndSubstantiveExerciseFields() {
+    fun curriculumContainsAtLeastOneHundredLessonsAcrossTenStages() {
         val lessons = LessonCatalog.lessons
+        val chapters = lessons.map { it.chapter }.distinct()
+
+        assertTrue("Expected at least 100 authored lessons", lessons.size >= 100)
+        assertEquals("Expected ten ordered learning stages", 10, chapters.size)
+        assertTrue(chapters.first().startsWith("Stage I ·"))
+        assertTrue(chapters.last().startsWith("Stage X ·"))
+    }
+
+    @Test
+    fun lessonsHaveUniqueSlugsTitlesAndSubstantiveFields() {
+        val lessons = LessonCatalog.lessons
+        val slug = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
         assertEquals(lessons.size, lessons.map { it.id }.toSet().size)
-        assertTrue(lessons.size >= 7)
-        assertTrue(lessons.all {
-            it.concept.isNotBlank() && it.explanation.isNotBlank() && it.exercise.isNotBlank() &&
-                it.hint.isNotBlank() && it.expectedBehavior.isNotBlank() && it.quizQuestion.isNotBlank()
+        assertEquals(lessons.size, lessons.map { it.title }.toSet().size)
+        assertTrue(lessons.all { lesson ->
+            slug.matches(lesson.id) && lesson.title.isNotBlank() && lesson.chapter.isNotBlank() &&
+                lesson.durationMinutes in 1..60 && lesson.concept.length >= 20 &&
+                lesson.explanation.length >= 40 && lesson.example.length >= 10 &&
+                lesson.expectedBehavior.length >= 20 && lesson.exercise.length >= 25 &&
+                lesson.hint.length >= 10 && lesson.quizQuestion.length >= 10
         })
     }
 
     @Test
-    fun quizAnswersPointToValidOptions() {
-        assertTrue(LessonCatalog.lessons.all { it.correctOption in it.quizOptions.indices })
+    fun eachQuizHasThreeDistinctChoicesAndAValidAnswerIndex() {
+        assertTrue(LessonCatalog.lessons.all { lesson ->
+            lesson.quizOptions.size == 3 && lesson.quizOptions.toSet().size == 3 &&
+                lesson.quizOptions.all(String::isNotBlank) &&
+                lesson.correctOption in lesson.quizOptions.indices
+        })
     }
 
     @Test
