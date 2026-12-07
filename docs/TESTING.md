@@ -4,7 +4,9 @@
 
 `LessonCatalogTest` checks unique lesson identifiers, minimum catalog count, non-empty exercise fields, valid quiz answer indices, a supported ownership diagnostic explanation, and the assistant's rule-based scope disclosure.
 
-The Android GitHub Actions workflow runs unit tests, Android lint, and a debug assembly. Results should be treated as unknown until a workflow run on the pushed commit has completed successfully.
+`ForgeDatabaseTest` uses Robolectric to exercise Room metadata reconciliation, favorite ordering and persistence, stale-project pruning, and self-reported challenge completion validation/clearing. These unit tests do not replace Android-device tests or validate Rust compilation/execution.
+
+The Android GitHub Actions workflow runs unit tests (including Robolectric Room tests), Android lint, and a debug assembly, then uploads generated Room schema JSON for review. Results should be treated as unknown until a workflow run on the pushed commit has completed successfully; the schema artifact must be reviewed and versioned in source control.
 
 ## Not yet covered
 

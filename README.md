@@ -4,7 +4,7 @@
 
 **Learn. Write. Practice. Create.**
 
-Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an early rule-based companion, and a custom cat mascot named Bellatrix.
+Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an early rule-based companion, and a custom cat mascot named Bellatrix.
 
 > **Development status — not a stable release.** This repository is an early functional slice, not Ferrum Forge 1.0.0. It does not yet include a Rust compiler or execution backend, does not publish an APK, and has not been validated on a physical Android device. There is no `v1.0.0` release.
 
@@ -16,7 +16,8 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 - A multiline Rust draft editor with debounced autosave to app-private storage.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
-- 20 offline project briefs with concrete requirements and completion checks. They are guided prompts, not compiled or executed projects in this build.
+- Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
+- 20 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
 - A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It is not generative AI and does not modify code.
 - Dark and light palettes and separate navigation for Academy, Forge, Projects, Terminal, Library, and Bellatrix.
 - No analytics, advertising SDKs, API keys, or source-code upload. The app manifest currently requests no network permission.
@@ -57,7 +58,7 @@ The app's source, draft, project files, and progress remain in app-private stora
 
 ## Roadmap
 
-The immediate priorities are to pass the clean Android CI build for the current feature branch, add Room-backed project metadata and challenge progress, prototype a real Rust compiler/runtime path, and validate storage and adaptive layouts. The release requirements, including owner-controlled production signing and actual device validation, are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+The immediate priorities are to prototype a real Rust compiler/runtime path, test recovery and adaptive layouts, and validate performance on real supported devices. Room-backed local project metadata and self-reported challenge progress are implemented, but this development slice is not a stable release. The remaining release requirements, including owner-controlled production signing and actual device validation, are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

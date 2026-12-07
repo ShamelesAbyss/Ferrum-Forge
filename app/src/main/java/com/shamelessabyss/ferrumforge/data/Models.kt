@@ -19,7 +19,8 @@ data class RustLesson(
 data class LocalProject(
     val name: String,
     val folder: String,
-    val modifiedAtMillis: Long
+    val modifiedAtMillis: Long,
+    val isFavorite: Boolean = false
 )
 
 data class KnowledgeArticle(

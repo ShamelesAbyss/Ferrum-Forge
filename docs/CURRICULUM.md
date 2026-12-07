@@ -25,4 +25,4 @@ Examples and expected behavior are instructional content only. This app build do
 
 `ProjectChallengeCatalog.kt` contains 20 distinct guided briefs. Each has a difficulty, time estimate, project brief, at least three build requirements, explicit completion checks, and Rust concepts to practice. The Projects screen displays these as expandable cards.
 
-These are learning specifications, not prebuilt Cargo projects, compiler tests, or claims that example code runs. Challenge completion is not yet persisted, and no challenge is automatically applied to or allowed to overwrite a learner’s code.
+These are learning specifications, not prebuilt Cargo projects, compiler tests, or claims that example code runs. Learners can mark a challenge complete; that self-reported progress is persisted locally in Room and is not verified by code execution. No challenge is automatically applied to or allowed to overwrite a learner’s code.

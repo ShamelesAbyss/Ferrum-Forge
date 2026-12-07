@@ -35,17 +35,29 @@ object LocalProjectStore {
                 Charsets.UTF_8
             )
             File(project, "README.md").writeText("# $safeName\n\nA Rust project created in Ferrum Forge.\n", Charsets.UTF_8)
+            ForgeDatabase.get(context).projectMetadataDao().upsert(
+                ProjectMetadataEntity(project.absolutePath, safeName, project.lastModified())
+            )
             project
         }
     }
 
     suspend fun listProjects(context: Context): List<LocalProject> = withContext(Dispatchers.IO) {
-        projectsRoot(context)
-            .listFiles()
-            .orEmpty()
-            .filter { it.isDirectory && File(it, "Cargo.toml").isFile }
-            .map { LocalProject(it.name, it.absolutePath, it.lastModified()) }
-            .sortedByDescending { it.modifiedAtMillis }
+        val root = projectsRoot(context)
+        val entries = root.listFiles() ?: error("Could not read the projects directory.")
+        val discovered = entries
+            .filter { it.isDirectory && !Files.isSymbolicLink(it.toPath()) && File(it, "Cargo.toml").isFile }
+            .map { it.canonicalFile }
+        val dao = ForgeDatabase.get(context).projectMetadataDao()
+        val current = discovered.map { folder ->
+            ProjectMetadataEntity(
+                folder = folder.absolutePath,
+                name = folder.name,
+                modifiedAtMillis = folder.lastModified()
+            )
+        }
+        dao.reconcileProjects(current)
+        dao.listAll().map { LocalProject(it.name, it.folder, it.modifiedAtMillis, it.isFavorite) }
     }
 
     suspend fun readMain(context: Context, project: LocalProject): String = withContext(Dispatchers.IO) {
@@ -60,6 +72,18 @@ object LocalProjectStore {
         sourceFile.writeText(source, Charsets.UTF_8)
     }
 
+    internal suspend fun setFavorite(context: Context, projectFolder: String, isFavorite: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val folder = safeProjectRoot(context, projectFolder)
+                val dao = ForgeDatabase.get(context).projectMetadataDao()
+                val updated = dao.setFavorite(folder.absolutePath, isFavorite)
+                if (updated == 0) {
+                    dao.upsert(ProjectMetadataEntity(folder.absolutePath, folder.name, folder.lastModified(), isFavorite))
+                }
+            }
+        }
+
     internal suspend fun exportProject(context: Context, projectFolder: String, destination: OutputStream): Result<ProjectArchive.Summary> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -70,7 +94,7 @@ object LocalProjectStore {
     suspend fun importProject(context: Context, source: InputStream, requestedName: String): Result<LocalProject> =
         withContext(Dispatchers.IO) {
             runCatching {
-                synchronized(importLock) {
+                val imported = synchronized(importLock) {
                     val appRoot = context.filesDir.canonicalFile
                     val projects = projectsRoot(context)
                     val importsRoot = File(appRoot, IMPORTS_DIR)
@@ -94,11 +118,16 @@ object LocalProjectStore {
                         }
                         val canonicalDestination = destination.canonicalFile
                         require(canonicalDestination.path.startsWith(projects.path + File.separator))
-                        LocalProject(name, canonicalDestination.absolutePath, canonicalDestination.lastModified())
+                        val modifiedAt = canonicalDestination.lastModified()
+                        LocalProject(name, canonicalDestination.absolutePath, modifiedAt)
                     } finally {
                         if (staging.exists()) staging.deleteRecursively()
                     }
                 }
+                ForgeDatabase.get(context).projectMetadataDao().upsert(
+                    ProjectMetadataEntity(imported.folder, imported.name, imported.modifiedAtMillis)
+                )
+                imported
             }
         }
 
