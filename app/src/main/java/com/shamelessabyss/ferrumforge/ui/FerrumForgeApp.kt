@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +87,8 @@ import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
+import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
+import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -384,6 +387,12 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
 @Composable
 private fun ForgePage(context: Context, editorText: String, projectFolder: String?, onEditorChange: (String) -> Unit) {
     var editorValue by remember(projectFolder) { mutableStateOf(TextFieldValue(editorText)) }
+    var searchVisible by remember(projectFolder) { mutableStateOf(false) }
+    var searchQuery by remember(projectFolder) { mutableStateOf("") }
+    val searchMatches = remember(editorValue.text, searchQuery) { findRustSearchMatches(editorValue.text, searchQuery) }
+    val activeSearchIndex = searchMatches.indexOfFirst {
+        it.start == editorValue.selection.start && it.end == editorValue.selection.end
+    }
     val colorScheme = MaterialTheme.colorScheme
     val syntaxTransformation = remember(colorScheme) {
         RustSyntaxVisualTransformation(
@@ -399,6 +408,15 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
     }
     LaunchedEffect(editorText) {
         if (editorValue.text != editorText) editorValue = TextFieldValue(editorText)
+    }
+    fun selectSearchMatch(forward: Boolean) {
+        val match = nextRustSearchMatch(
+            searchMatches,
+            editorValue.selection.min,
+            editorValue.selection.max,
+            forward
+        ) ?: return
+        editorValue = editorValue.copy(selection = TextRange(match.start, match.end), composition = null)
     }
     var saveMessage by remember { mutableStateOf("Saved locally in this app") }
     LaunchedEffect(editorText, projectFolder) {
@@ -421,11 +439,33 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
                 Text("main.rs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(saveMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onClick = { searchVisible = !searchVisible }) { Text(if (searchVisible) "Close find" else "Find") }
             Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
                 Text(if (projectFolder == null) "Single-file editor · autosave · app-private draft" else "Cargo project source · autosave · app-private storage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (searchVisible) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Find in source") }
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val matchStatus = when {
+                            searchQuery.isEmpty() -> "Enter text to search"
+                            searchMatches.isEmpty() -> "No matches"
+                            activeSearchIndex >= 0 -> "${activeSearchIndex + 1} of ${searchMatches.size} matches"
+                            else -> "${searchMatches.size} matches"
+                        }
+                        Text(matchStatus, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { selectSearchMatch(forward = false) }, enabled = searchMatches.isNotEmpty()) { Text("Previous") }
+                        TextButton(onClick = { selectSearchMatch(forward = true) }, enabled = searchMatches.isNotEmpty()) { Text("Next") }
+                    }
+                }
                 Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
