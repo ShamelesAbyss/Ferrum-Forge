@@ -94,7 +94,7 @@ object LocalProjectStore {
     suspend fun importProject(context: Context, source: InputStream, requestedName: String): Result<LocalProject> =
         withContext(Dispatchers.IO) {
             runCatching {
-                synchronized(importLock) {
+                val imported = synchronized(importLock) {
                     val appRoot = context.filesDir.canonicalFile
                     val projects = projectsRoot(context)
                     val importsRoot = File(appRoot, IMPORTS_DIR)
@@ -119,14 +119,15 @@ object LocalProjectStore {
                         val canonicalDestination = destination.canonicalFile
                         require(canonicalDestination.path.startsWith(projects.path + File.separator))
                         val modifiedAt = canonicalDestination.lastModified()
-                        ForgeDatabase.get(context).projectMetadataDao().upsert(
-                            ProjectMetadataEntity(canonicalDestination.absolutePath, name, modifiedAt)
-                        )
                         LocalProject(name, canonicalDestination.absolutePath, modifiedAt)
                     } finally {
                         if (staging.exists()) staging.deleteRecursively()
                     }
                 }
+                ForgeDatabase.get(context).projectMetadataDao().upsert(
+                    ProjectMetadataEntity(imported.folder, imported.name, imported.modifiedAtMillis)
+                )
+                imported
             }
         }
 
