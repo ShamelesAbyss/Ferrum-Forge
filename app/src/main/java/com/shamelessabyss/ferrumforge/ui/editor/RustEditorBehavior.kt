@@ -298,3 +298,9 @@ internal fun insertRustSnippet(value: TextFieldValue, snippet: RustEditorSnippet
     val cursor = (replaceStart + snippet.cursorOffset).coerceIn(0, updated.length)
     return TextFieldValue(updated, androidx.compose.ui.text.TextRange(cursor))
 }
+
+internal fun selectedRustText(value: TextFieldValue, maxLength: Int = Int.MAX_VALUE): String? {
+    val start = value.selection.min.coerceIn(0, value.text.length)
+    val end = value.selection.max.coerceIn(start, value.text.length)
+    return if (end > start && end - start <= maxLength) value.text.substring(start, end) else null
+}

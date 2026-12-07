@@ -21,7 +21,7 @@
 - Test bounded Storage Access Framework ZIP import/export, restore/recovery, archive edge cases, and behavior across process interruption.
 - The editor now has tested lexical syntax hints, safe delimiter/indent behavior, case-insensitive in-file search, and a horizontally scrollable Rust shortcut row. Remaining work includes line numbers, fuller tab/indent navigation, and genuine compiler-backed diagnostics; do not present lexical colors as compiler diagnostics.
 - The app now contains 20 distinct project briefs with requirements and completion checks, plus Room-backed self-reported completion marks; validate the UI on phone, tablet, and foldable layouts.
-- Add Bellatrix's reviewed diagnostic map, explain-selection flow, progressive hints, and accessible animation settings.
+- The Forge editor now offers an explicit, inline Bellatrix hint for a selected excerpt using the existing offline rules. Remaining Bellatrix work includes the reviewed diagnostic map, progressive hints, and accessible animation settings; this is not compiler analysis.
 
 ## P1 — security and release readiness
 
