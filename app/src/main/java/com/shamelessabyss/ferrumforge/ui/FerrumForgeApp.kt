@@ -67,6 +67,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +80,7 @@ import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
+import com.shamelessabyss.ferrumforge.data.MemorialDedication
 import com.shamelessabyss.ferrumforge.data.ProjectChallenge
 import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
@@ -761,6 +763,12 @@ private fun BellatrixPage() {
             Text(answer, style = MaterialTheme.typography.bodyLarge)
         }
         Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ForgeCard {
+            Text(MemorialDedication.HEADING.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+            Text(MemorialDedication.NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(MemorialDedication.DATES, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("“${MemorialDedication.QUOTE}”", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
+        }
     }
 }
 

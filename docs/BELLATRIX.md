@@ -13,4 +13,4 @@ No source is sent to an AI service. Future generative integrations must be optio
 
 *“May the things we create carry a little of the light left behind by those we love.”*
 
-Bellatrix is included in her memory. The dedication should remain dignified and non-promotional.
+The Bellatrix companion page displays this dedication in the app. Bellatrix is included in her memory; the dedication should remain dignified and non-promotional.
