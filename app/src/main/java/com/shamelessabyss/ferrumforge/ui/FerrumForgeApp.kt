@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +67,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +83,9 @@ import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
+import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
+import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
+import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -380,6 +383,23 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
 
 @Composable
 private fun ForgePage(context: Context, editorText: String, projectFolder: String?, onEditorChange: (String) -> Unit) {
+    var editorValue by remember(projectFolder) { mutableStateOf(TextFieldValue(editorText)) }
+    val colorScheme = MaterialTheme.colorScheme
+    val syntaxTransformation = remember(colorScheme) {
+        RustSyntaxVisualTransformation(
+            RustSyntaxPalette(
+                keyword = colorScheme.primary,
+                type = colorScheme.tertiary,
+                number = colorScheme.secondary,
+                string = colorScheme.secondary,
+                comment = colorScheme.onSurfaceVariant,
+                macro = colorScheme.primary
+            )
+        )
+    }
+    LaunchedEffect(editorText) {
+        if (editorValue.text != editorText) editorValue = TextFieldValue(editorText)
+    }
     var saveMessage by remember { mutableStateOf("Saved locally in this app") }
     LaunchedEffect(editorText, projectFolder) {
         kotlinx.coroutines.delay(450)
@@ -406,15 +426,22 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
                 Text(if (projectFolder == null) "Single-file editor · autosave · app-private draft" else "Cargo project source · autosave · app-private storage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    value = editorText,
-                    onValueChange = onEditorChange,
+                    value = editorValue,
+                    onValueChange = { incoming ->
+                        val updated = applyRustEditorInput(editorValue, incoming)
+                        editorValue = updated
+                        onEditorChange(updated.text)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 15,
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface),
+                    visualTransformation = syntaxTransformation,
                     label = { Text("Write Rust source") }
                 )
+                Text("Colors are lexical hints only. This editor has no compiler diagnostics yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         ForgeCard {

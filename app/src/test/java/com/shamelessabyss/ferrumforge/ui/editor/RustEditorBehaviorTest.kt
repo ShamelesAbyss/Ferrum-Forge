@@ -1,0 +1,109 @@
+package com.shamelessabyss.ferrumforge.ui.editor
+
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RustEditorBehaviorTest {
+    @Test
+    fun highlightsRustTokensWithoutTreatingCommentOrStringContentsAsCode() {
+        val source = "fn main() { let value: i32 = 42; println!(\"fn let\"); /* fn /* nested */ let */ }"
+
+        val tokens = RustSyntax.tokens(source)
+
+        assertEquals(
+            listOf(
+                RustTokenKind.KEYWORD,
+                RustTokenKind.KEYWORD,
+                RustTokenKind.TYPE,
+                RustTokenKind.NUMBER,
+                RustTokenKind.MACRO,
+                RustTokenKind.STRING,
+                RustTokenKind.COMMENT
+            ),
+            tokens.map { it.kind }
+        )
+        assertTrue(tokens.all { it.start >= 0 && it.end <= source.length && it.start < it.end })
+        val macro = tokens.single { it.kind == RustTokenKind.MACRO }
+        assertEquals("println!", source.substring(macro.start, macro.end))
+    }
+
+    @Test
+    fun handlesRawStringsAndDoesNotTreatLifetimesAsCharacterLiterals() {
+        val source = "let borrowed: &'a str = r#\"fn let\"#; let ch = '\\n';"
+
+        val tokens = RustSyntax.tokens(source)
+
+        assertEquals(
+            listOf(
+                RustTokenKind.KEYWORD,
+                RustTokenKind.TYPE,
+                RustTokenKind.STRING,
+                RustTokenKind.KEYWORD,
+                RustTokenKind.STRING
+            ),
+            tokens.map { it.kind }
+        )
+        assertEquals("r#\"fn let\"#", source.substring(tokens[2].start, tokens[2].end))
+        assertEquals("'\\n'", source.substring(tokens[4].start, tokens[4].end))
+    }
+
+    @Test
+    fun visualTransformationPreservesSourceAndEveryOffset() {
+        val source = "fn main() { println!(\"hi\"); }"
+        val transformation = RustSyntaxVisualTransformation(
+            RustSyntaxPalette(
+                keyword = androidx.compose.ui.graphics.Color.Red,
+                type = androidx.compose.ui.graphics.Color.Blue,
+                number = androidx.compose.ui.graphics.Color.Green,
+                string = androidx.compose.ui.graphics.Color.Yellow,
+                comment = androidx.compose.ui.graphics.Color.Gray,
+                macro = androidx.compose.ui.graphics.Color.Magenta
+            )
+        )
+
+        val result = transformation.filter(AnnotatedString(source))
+
+        assertEquals(source, result.text.text)
+        assertEquals(source.length, result.offsetMapping.originalToTransformed(source.length))
+        assertEquals(source.length, result.offsetMapping.transformedToOriginal(source.length))
+    }
+
+    @Test
+    fun openingDelimiterInsertsItsPairAndLeavesCaretInside() {
+        val previous = TextFieldValue("", selection = TextRange.Zero)
+        val incoming = TextFieldValue("(", selection = TextRange(1))
+
+        val result = applyRustEditorInput(previous, incoming)
+
+        assertEquals("()", result.text)
+        assertEquals(TextRange(1), result.selection)
+    }
+
+    @Test
+    fun enterBetweenBracesCreatesIndentedLineAndKeepsClosingBrace() {
+        val source = "fn main() {}"
+        val cursor = source.indexOf('}')
+        val previous = TextFieldValue(source, selection = TextRange(cursor))
+        val incomingText = source.substring(0, cursor) + "\n" + source.substring(cursor)
+        val incoming = TextFieldValue(incomingText, selection = TextRange(cursor + 1))
+
+        val result = applyRustEditorInput(previous, incoming)
+
+        assertEquals("fn main() {\n    \n}", result.text)
+        assertEquals(TextRange("fn main() {\n    ".length), result.selection)
+    }
+
+    @Test
+    fun doesNotRewriteSelectionsOrComposingInput() {
+        val selected = TextFieldValue("abc", selection = TextRange(0, 2))
+        val selectedEdit = TextFieldValue("(c", selection = TextRange(1))
+        val composing = TextFieldValue("(", selection = TextRange(1), composition = TextRange(0, 1))
+
+        assertEquals(selectedEdit, applyRustEditorInput(selected, selectedEdit))
+        assertEquals(composing, applyRustEditorInput(TextFieldValue("", selection = TextRange.Zero), composing))
+    }
+}
