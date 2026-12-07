@@ -127,4 +127,24 @@ class RustEditorBehaviorTest {
         assertEquals(RustSearchMatch(8, 11), nextRustSearchMatch(matches, 0, 3, forward = false))
         assertEquals(null, nextRustSearchMatch(emptyList(), 0, 0, forward = true))
     }
+
+    @Test
+    fun snippetReplacesSelectionAndPlacesCaretInsidePairedText() {
+        val current = TextFieldValue("abc", selection = TextRange(1, 2))
+
+        val result = insertRustSnippet(current, RustEditorSnippet("()", "()", cursorOffset = 1))
+
+        assertEquals("a()c", result.text)
+        assertEquals(TextRange(2), result.selection)
+    }
+
+    @Test
+    fun snippetCanPlaceCaretAtEndOfInsertion() {
+        val current = TextFieldValue("", selection = TextRange.Zero)
+
+        val result = insertRustSnippet(current, RustEditorSnippet("=>", " => "))
+
+        assertEquals(" => ", result.text)
+        assertEquals(TextRange(4), result.selection)
+    }
 }

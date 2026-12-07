@@ -284,3 +284,17 @@ internal fun nextRustSearchMatch(
         matches.lastOrNull { it.start < selectionStart } ?: matches.last()
     }
 }
+
+internal data class RustEditorSnippet(
+    val label: String,
+    val insertion: String,
+    val cursorOffset: Int = insertion.length
+)
+
+internal fun insertRustSnippet(value: TextFieldValue, snippet: RustEditorSnippet): TextFieldValue {
+    val replaceStart = value.selection.min.coerceIn(0, value.text.length)
+    val replaceEnd = value.selection.max.coerceIn(replaceStart, value.text.length)
+    val updated = value.text.substring(0, replaceStart) + snippet.insertion + value.text.substring(replaceEnd)
+    val cursor = (replaceStart + snippet.cursorOffset).coerceIn(0, updated.length)
+    return TextFieldValue(updated, androidx.compose.ui.text.TextRange(cursor))
+}
