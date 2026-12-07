@@ -67,4 +67,15 @@ class LessonCatalogTest {
         assertTrue(RustCoach.explain("How do I use Option?").contains("Some(value)"))
         assertTrue(RustCoach.explain("How do I use Result?").contains("Err(error)"))
     }
+
+    @Test
+    fun commonTypeTraitAndMissingMethodDiagnosticsGetDistinctHints() {
+        val mismatch = RustCoach.explain("error[E0308]: mismatched types, expected i32, found &str")
+        val traitBound = RustCoach.explain("error[E0277]: trait bound Foo: Debug is not satisfied")
+        val missingMethod = RustCoach.explain("error[E0599]: no method named chocolate found for type Mouth")
+
+        assertTrue(mismatch.contains("mismatched-types diagnostic"))
+        assertTrue(traitBound.contains("unsatisfied trait-bound diagnostic"))
+        assertTrue(missingMethod.contains("receiver type"))
+    }
 }
