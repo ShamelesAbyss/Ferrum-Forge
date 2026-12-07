@@ -4,7 +4,7 @@
 
 **Learn. Write. Practice. Create.**
 
-Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an early rule-based companion, and a custom cat mascot named Bellatrix.
+Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
 > **Development status — not a stable release.** This repository is an early functional slice, not Ferrum Forge 1.0.0. It does not yet include a Rust compiler or execution backend, does not publish an APK, and has not been validated on a physical Android device. There is no `v1.0.0` release.
 
@@ -13,12 +13,12 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 - Native Android UI written in Kotlin with Jetpack Compose and adaptive bottom/rail navigation.
 - 101 authored lessons grouped into ten stages, with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
 - A simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
-- A multiline Rust draft editor with debounced autosave to app-private storage.
+- A multiline Rust draft editor with debounced app-private autosave, lexical-only syntax hints, in-file search, common-token shortcuts, and an optional offline Bellatrix hint for a selected excerpt. These hints are not compiler diagnostics.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
 - Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
 - 20 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
-- A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It is not generative AI and does not modify code.
+- A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It can explain user-selected excerpts through curated rules, is not generative AI, and does not modify code.
 - Dark and light palettes and separate navigation for Academy, Forge, Projects, Terminal, Library, and Bellatrix.
 - No analytics, advertising SDKs, API keys, or source-code upload. The app manifest currently requests no network permission.
 
@@ -40,7 +40,7 @@ The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.9.3, JDK 17,
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
-See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. The wrapper was verified locally and a separate pure-JVM harness passed the catalog and archive unit tests; this Sandbox has no Android SDK, so Android build tasks for the current feature branch remain unverified. A verified production release build is still pending.
+See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. The wrapper was verified locally and a separate pure-JVM harness passed the catalog and archive unit tests. GitHub CI validates pushed source; this Sandbox has no Android SDK, so Android build tasks cannot be run locally here. Physical-device validation and a verified production release build are still pending.
 
 ## Repository map
 

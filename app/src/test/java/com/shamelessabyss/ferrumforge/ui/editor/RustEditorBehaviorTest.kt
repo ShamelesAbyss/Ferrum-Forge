@@ -147,4 +147,14 @@ class RustEditorBehaviorTest {
         assertEquals(" => ", result.text)
         assertEquals(TextRange(4), result.selection)
     }
+
+    @Test
+    fun selectedTextHandlesReversedAndCollapsedSelections() {
+        val reversed = TextFieldValue("fn main", selection = TextRange(7, 3))
+        val collapsed = TextFieldValue("fn main", selection = TextRange(3))
+
+        assertEquals("main", selectedRustText(reversed))
+        assertEquals(null, selectedRustText(reversed, maxLength = 3))
+        assertEquals(null, selectedRustText(collapsed))
+    }
 }

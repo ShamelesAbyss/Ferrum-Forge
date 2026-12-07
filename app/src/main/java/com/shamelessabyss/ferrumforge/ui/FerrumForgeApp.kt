@@ -94,12 +94,14 @@ import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
 import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
+import com.shamelessabyss.ferrumforge.ui.editor.selectedRustText
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+private const val BELLATRIX_SELECTION_LIMIT = 2_000
 private val RUST_EDITOR_SHORTCUTS = listOf(
     RustEditorSnippet("Tab", "    "),
     RustEditorSnippet("Parens ()", "()", cursorOffset = 1),
@@ -403,6 +405,9 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
     var editorValue by remember(projectFolder) { mutableStateOf(TextFieldValue(editorText)) }
     var searchVisible by remember(projectFolder) { mutableStateOf(false) }
     var searchQuery by remember(projectFolder) { mutableStateOf("") }
+    var selectionExplanation by remember(projectFolder) { mutableStateOf<Pair<String, String>?>(null) }
+    val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
+    val selectionLength = (editorValue.selection.max - editorValue.selection.min).coerceAtLeast(0)
     val searchMatches = remember(editorValue.text, searchQuery) { findRustSearchMatches(editorValue.text, searchQuery) }
     val activeSearchIndex = searchMatches.indexOfFirst {
         it.start == editorValue.selection.start && it.end == editorValue.selection.end
@@ -509,6 +514,24 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
                             Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
                         }
                     }
+                }
+                if (selectedSource != null) {
+                    OutlinedButton(
+                        onClick = { selectionExplanation = selectedSource to RustCoach.explain(selectedSource) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Ask Bellatrix about selection")
+                    }
+                    selectionExplanation?.takeIf { it.first == selectedSource }?.let { (_, explanation) ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("BELLATRIX · OFFLINE HINT", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            Text(selectedSource, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            Text(explanation, style = MaterialTheme.typography.bodyMedium)
+                            Text("Curated guidance only—not compiler analysis. Your selection stays on this device and is not edited.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else if (selectionLength > BELLATRIX_SELECTION_LIMIT) {
+                    Text("Select no more than 2,000 characters for an offline Bellatrix hint.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Colors are lexical hints only. This editor has no compiler diagnostics yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
