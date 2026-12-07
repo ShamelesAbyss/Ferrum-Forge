@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- JDK 17 (the Android Gradle Plugin 9.5.x requirement)
+- JDK 21 for Robolectric API 36 tests (Android Gradle Plugin 9.5.x itself requires at least JDK 17)
 - Android SDK Platform 36
 - Android SDK Build Tools 36.0.0
 - Internet access during the first Gradle dependency resolution unless dependencies are pre-cached
