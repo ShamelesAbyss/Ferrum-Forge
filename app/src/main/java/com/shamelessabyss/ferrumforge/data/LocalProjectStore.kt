@@ -60,7 +60,7 @@ object LocalProjectStore {
         sourceFile.writeText(source, Charsets.UTF_8)
     }
 
-    suspend fun exportProject(context: Context, projectFolder: String, destination: OutputStream): Result<ProjectArchive.Summary> =
+    internal suspend fun exportProject(context: Context, projectFolder: String, destination: OutputStream): Result<ProjectArchive.Summary> =
         withContext(Dispatchers.IO) {
             runCatching {
                 ProjectArchive.exportProject(safeProjectRoot(context, projectFolder), destination)
