@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,10 +87,12 @@ import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
+import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
+import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +100,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+private val RUST_EDITOR_SHORTCUTS = listOf(
+    RustEditorSnippet("Tab", "    "),
+    RustEditorSnippet("Parens ()", "()", cursorOffset = 1),
+    RustEditorSnippet("Braces { }", "{\n    \n}", cursorOffset = 6),
+    RustEditorSnippet("Brackets []", "[]", cursorOffset = 1),
+    RustEditorSnippet("Arrow =>", "=>"),
+    RustEditorSnippet("Mutable &mut", "&mut "),
+    RustEditorSnippet("println!", "println!()", cursorOffset = 9)
+)
 
 private enum class ForgeRoute(val label: String, val marker: String) {
     ACADEMY("Academy", "A"), FORGE("Forge", "F"), PROJECTS("Projects", "P"),
@@ -483,6 +495,21 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
                     visualTransformation = syntaxTransformation,
                     label = { Text("Write Rust source") }
                 )
+                Text("Editor shortcuts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RUST_EDITOR_SHORTCUTS.forEach { snippet ->
+                        OutlinedButton(onClick = {
+                            val updated = insertRustSnippet(editorValue, snippet)
+                            editorValue = updated
+                            onEditorChange(updated.text)
+                        }) {
+                            Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
+                        }
+                    }
+                }
                 Text("Colors are lexical hints only. This editor has no compiler diagnostics yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
