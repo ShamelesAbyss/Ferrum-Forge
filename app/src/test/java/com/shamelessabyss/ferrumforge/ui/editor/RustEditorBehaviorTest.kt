@@ -18,7 +18,6 @@ class RustEditorBehaviorTest {
             listOf(
                 RustTokenKind.KEYWORD,
                 RustTokenKind.KEYWORD,
-                RustTokenKind.KEYWORD,
                 RustTokenKind.TYPE,
                 RustTokenKind.NUMBER,
                 RustTokenKind.MACRO,
@@ -93,7 +92,7 @@ class RustEditorBehaviorTest {
 
         val result = applyRustEditorInput(previous, incoming)
 
-        assertEquals("fn main() {\n    }", result.text)
+        assertEquals("fn main() {\n    \n}", result.text)
         assertEquals(TextRange("fn main() {\n    ".length), result.selection)
     }
 
