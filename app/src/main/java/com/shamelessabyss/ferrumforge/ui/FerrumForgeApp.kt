@@ -3,6 +3,9 @@ package com.shamelessabyss.ferrumforge.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -74,11 +77,15 @@ import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
+import com.shamelessabyss.ferrumforge.data.ProjectChallenge
+import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
 
@@ -125,7 +132,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                     title = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("FERRUM FORGE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
-                            Text("Learn. Write. Compile. Create.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Learn. Write. Practice. Create.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     navigationIcon = {
@@ -236,18 +243,20 @@ private fun AcademyPage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("${completedIds.size}", "completed", Modifier.weight(1f))
-                MetricCard("${LessonCatalog.lessons.size}", "starter lessons", Modifier.weight(1f))
+                MetricCard("${LessonCatalog.lessons.size}", "lessons", Modifier.weight(1f))
                 MetricCard("0", "compiler runs", Modifier.weight(1f))
             }
         }
-        item {
-            SectionTitle("The First Spark", "A first path through Rust fundamentals")
+        LessonCatalog.lessons.groupBy { it.chapter }.forEach { (chapter, lessons) ->
+            item(key = "chapter:$chapter") {
+                SectionTitle(chapter.substringAfter('·').trim(), "${lessons.size} guided lessons")
+            }
+            items(lessons, key = { it.id }) { lesson ->
+                LessonRow(lesson, completedIds.contains(lesson.id), onClick = { onSelectLesson(lesson) })
+            }
         }
-        items(LessonCatalog.lessons) { lesson ->
-            LessonRow(lesson, completedIds.contains(lesson.id), onClick = { onSelectLesson(lesson) })
-        }
         item {
-            Text("More chapters are planned. This build currently contains ${LessonCatalog.lessons.size} authored lessons.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            Text("${LessonCatalog.lessons.size} authored lessons across ten stages. Examples are instructional; this build does not compile or run Rust code.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
         }
     }
 }
@@ -423,6 +432,55 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
     var showCreate by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Projects stay in this app until you export them.") }
+    var pendingExportProject by remember { mutableStateOf<LocalProject?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val project = pendingExportProject
+        pendingExportProject = null
+        if (uri == null || project == null) {
+            status = "Export canceled."
+        } else {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the selected destination.")
+                        output.use { LocalProjectStore.exportProject(context, project.folder, it).getOrThrow() }
+                    }
+                }
+                result.fold(
+                    { status = "Exported ${it.fileCount} files (${it.uncompressedBytes} bytes)." },
+                    { status = it.message ?: "Project export failed." }
+                )
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            status = "Import canceled."
+        } else {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val displayName = documentDisplayName(context, uri) ?: "imported-project.zip"
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Could not open the selected archive.")
+                        input.use { LocalProjectStore.importProject(context, it, displayName).getOrThrow() }
+                    }
+                }
+                result.fold(
+                    {
+                        status = "Imported ${it.name} into app-private storage; files were not executed."
+                        refresh++
+                    },
+                    { status = it.message ?: "Project import failed." }
+                )
+            }
+        }
+    }
     LaunchedEffect(refresh) { projects = LocalProjectStore.listProjects(context) }
     if (showCreate) {
         AlertDialog(
@@ -450,12 +508,20 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { HeroCard("PROJECT WORKSHOP", "Real project files.\nKept on your device.", "Create a conventional Cargo layout that you can later export or open in a desktop Rust toolchain.", MaterialTheme.colorScheme.secondary) }
-        item { Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) { Text("+  New Cargo project") } }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { showCreate = true }, modifier = Modifier.weight(1f)) { Text("+  New project") }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Import ZIP") }
+            }
+        }
         item { Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (projects.isEmpty()) {
             item { ForgeCard { Text("No projects yet", style = MaterialTheme.typography.titleMedium); Text("Create a project to add Cargo.toml and src/main.rs.", style = MaterialTheme.typography.bodyMedium) } }
         }
-        items(projects, key = { it.folder }) { project ->
+        items(projects, key = { "project:${it.folder}" }) { project ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(project.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -469,7 +535,50 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Open src/main.rs in Forge") }
+                    OutlinedButton(
+                        onClick = {
+                            pendingExportProject = project
+                            exportLauncher.launch("${project.name}.zip")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Export project ZIP") }
                 }
+            }
+        }
+        item { SectionTitle("20 project challenges", "Guided briefs · this build does not compile or run code") }
+        items(ProjectChallengeCatalog.challenges, key = { "challenge:${it.id}" }) { challenge ->
+            ProjectChallengeCard(challenge)
+        }
+    }
+}
+
+private fun documentDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    } ?: uri.lastPathSegment?.substringAfterLast('/')
+}.getOrNull()
+
+@Composable
+private fun ProjectChallengeCard(challenge: ProjectChallenge) {
+    var expanded by rememberSaveable(challenge.id) { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(challenge.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("${challenge.difficulty} · about ${challenge.estimatedMinutes} minutes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Hide brief" else "Details")
+                }
+            }
+            Text(challenge.brief, style = MaterialTheme.typography.bodyMedium)
+            if (expanded) {
+                Text("Build requirements", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                challenge.requirements.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                Text("Completion checks", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                challenge.acceptanceChecks.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                Text("Concepts: ${challenge.concepts.joinToString(" · ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
             }
         }
     }

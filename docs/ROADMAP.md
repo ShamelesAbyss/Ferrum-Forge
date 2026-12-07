@@ -3,8 +3,9 @@
 ## P0 — make the source build verifiable
 
 - Run CI on the current commit and resolve every compile, test, lint, and dependency-resolution failure.
-- Add and validate the Gradle Wrapper.
-- Add Compose UI tests and persistence tests; review adaptive layouts and accessibility.
+- Keep the checked-in Gradle Wrapper and its distribution checksum validated.
+- Run and resolve Compose UI, persistence, and archive tests; review adaptive layouts and accessibility.
+- The 101-lesson catalog and generator consistency check are present; require that check in CI and verify the Android build on a clean runner.
 
 ## P0 — genuine Rust execution feasibility
 
@@ -15,9 +16,10 @@
 
 ## P1 — complete local application foundations
 
-- Add Room-backed project metadata, DataStore settings, Storage Access Framework import/export, archive validation, restore/recovery, and project/favorite management.
+- Add Room-backed project metadata and project/favorite management; the current app still uses local files and DataStore rather than Room.
+- Test bounded Storage Access Framework ZIP import/export, restore/recovery, archive edge cases, and behavior across process interruption.
 - Improve the editor with tested syntax highlighting, line numbers, bracket behavior, search, tabs, diagnostics integration, and keyboard accessory.
-- Expand the reviewed curriculum toward the mission's 100 lesson and 20 project target.
+- The app now contains 20 distinct project briefs with requirements and completion checks; add challenge progress tracking and validate the UI on phone, tablet, and foldable layouts.
 - Add Bellatrix's reviewed diagnostic map, explain-selection flow, progressive hints, and accessible animation settings.
 
 ## P1 — security and release readiness
