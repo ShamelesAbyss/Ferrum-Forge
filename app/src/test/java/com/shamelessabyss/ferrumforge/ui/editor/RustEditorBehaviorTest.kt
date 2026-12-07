@@ -106,4 +106,25 @@ class RustEditorBehaviorTest {
         assertEquals(selectedEdit, applyRustEditorInput(selected, selectedEdit))
         assertEquals(composing, applyRustEditorInput(TextFieldValue("", selection = TextRange.Zero), composing))
     }
+
+    @Test
+    fun searchFindsCaseInsensitiveNonOverlappingMatchesAndIgnoresEmptyQuery() {
+        val matches = findRustSearchMatches("Rust rust RUST", "rust")
+
+        assertEquals(listOf(0, 5, 10), matches.map { it.start })
+        assertTrue(matches.all { it.end - it.start == 4 })
+        assertEquals(listOf(5), findRustSearchMatches("Rust rust RUST", "rust", caseSensitive = true).map { it.start })
+        assertTrue(findRustSearchMatches("anything", "").isEmpty())
+    }
+
+    @Test
+    fun searchNavigationMovesAndWrapsInBothDirections() {
+        val matches = findRustSearchMatches("one two one", "one")
+
+        assertEquals(RustSearchMatch(8, 11), nextRustSearchMatch(matches, 0, 3, forward = true))
+        assertEquals(RustSearchMatch(0, 3), nextRustSearchMatch(matches, 8, 11, forward = true))
+        assertEquals(RustSearchMatch(0, 3), nextRustSearchMatch(matches, 8, 11, forward = false))
+        assertEquals(RustSearchMatch(8, 11), nextRustSearchMatch(matches, 0, 3, forward = false))
+        assertEquals(null, nextRustSearchMatch(emptyList(), 0, 0, forward = true))
+    }
 }

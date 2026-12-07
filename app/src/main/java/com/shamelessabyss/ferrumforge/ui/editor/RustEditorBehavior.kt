@@ -255,3 +255,32 @@ internal fun applyRustEditorInput(previous: TextFieldValue, incoming: TextFieldV
     val newCursor = if (betweenPair) cursor + 1 + baseIndent.length + extraIndent.length else cursor + inserted.length
     return TextFieldValue(updated, androidx.compose.ui.text.TextRange(newCursor))
 }
+
+internal data class RustSearchMatch(val start: Int, val end: Int)
+
+internal fun findRustSearchMatches(source: String, query: String, caseSensitive: Boolean = false): List<RustSearchMatch> {
+    if (query.isEmpty()) return emptyList()
+    val matches = mutableListOf<RustSearchMatch>()
+    var searchFrom = 0
+    while (searchFrom <= source.length - query.length) {
+        val start = source.indexOf(query, searchFrom, ignoreCase = !caseSensitive)
+        if (start < 0) break
+        matches += RustSearchMatch(start, start + query.length)
+        searchFrom = start + query.length
+    }
+    return matches
+}
+
+internal fun nextRustSearchMatch(
+    matches: List<RustSearchMatch>,
+    selectionStart: Int,
+    selectionEnd: Int,
+    forward: Boolean
+): RustSearchMatch? {
+    if (matches.isEmpty()) return null
+    return if (forward) {
+        matches.firstOrNull { it.start >= selectionEnd } ?: matches.first()
+    } else {
+        matches.lastOrNull { it.start < selectionStart } ?: matches.last()
+    }
+}
