@@ -2,7 +2,7 @@
 
 ## Automated tests in this source milestone
 
-`LessonCatalogTest` checks unique lesson identifiers, minimum catalog count, non-empty exercise fields, valid quiz answer indices, a supported ownership diagnostic explanation, and the assistant's rule-based scope disclosure.
+`LessonCatalogTest` checks unique lesson identifiers, minimum catalog count, non-empty exercise fields, valid quiz answer indices, distinct guidance for selected Rust diagnostic codes (including E0382, E0381, E0502, E0308, E0277, and E0599), and the assistant's rule-based scope disclosure.
 
 `ForgeDatabaseTest` uses Robolectric to exercise Room metadata reconciliation, favorite ordering and persistence, stale-project pruning, and self-reported challenge completion validation/clearing. These unit tests do not replace Android-device tests or validate Rust compilation/execution.
 

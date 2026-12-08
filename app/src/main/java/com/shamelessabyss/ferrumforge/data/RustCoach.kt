@@ -11,6 +11,12 @@ object RustCoach {
                 "Rust prevents overlapping access that could make data inconsistent. In general, you may have many shared references (&T), or one exclusive mutable reference (&mut T), but not both at the same time. Check how long each reference is used."
             "e0381" in text || "uninitialized" in text ->
                 "The compiler cannot prove that this binding has a value on every path before it is read. Initialize it earlier, or structure the branches so every path produces a value."
+            "e0308" in text ->
+                "This is a mismatched-types diagnostic: Rust expected one type here but received another. Compare the expected and found types in the message, then check the function parameter or return type and the expression at the marked location. Use a conversion only when it preserves the intended meaning."
+            "e0277" in text ->
+                "This is an unsatisfied trait-bound diagnostic. The operation requires the concrete type to implement a trait. Check which trait and type the full message names; in generic code, add a bound only when every intended type argument should satisfy it, or use a type that already implements the trait."
+            "e0599" in text ->
+                "No matching method is available for this receiver type at that point. Check the receiver's inferred type and whether the method is inherent or comes from a trait that is in scope. If it should be your own method, define it on the intended type."
             "semicolon" in text || ";" in text ->
                 "A semicolon turns an expression into a statement and discards its value. The final expression in a function can be returned by leaving off the semicolon."
             "mut" in text || "mutable" in text ->
@@ -24,7 +30,7 @@ object RustCoach {
             "result" in text || "error" in text ->
                 "Result<T, E> represents success as Ok(value) and failure as Err(error). Match both outcomes or propagate an error with ? from a function that returns a compatible Result."
             else ->
-                "I can help with introductory Rust topics such as let, mutability, functions, String ownership, borrowing, Option, Result, and common diagnostic codes E0382, E0381, and E0502. This offline companion uses curated rules, not generative AI. Try asking about one of those topics or paste a short compiler message."
+                "I can help with introductory Rust topics such as let, mutability, functions, String ownership, borrowing, Option, Result, and selected diagnostic codes E0382, E0381, E0502, E0308, E0277, and E0599. This offline companion uses curated rules, not generative AI. Try asking about one of those topics or paste a short compiler message."
         }
     }
 }
