@@ -6,15 +6,15 @@
 
 `ForgeDatabaseTest` uses Robolectric to exercise Room metadata reconciliation, favorite ordering and persistence, stale-project pruning, and self-reported challenge completion validation/clearing. These unit tests do not replace Android-device tests or validate Rust compilation/execution.
 
-The Android GitHub Actions workflow runs unit tests (including Robolectric Room tests), Android lint, and a debug assembly, then uploads generated Room schema JSON for review. Results should be treated as unknown until a workflow run on the pushed commit has completed successfully; the schema artifact must be reviewed and versioned in source control.
+`MainActivityUiTest` adds emulator-driven Compose coverage for a supported offline E0308 hint and the dedication, the shell's explicit unavailable-backend disclosure, and creating then opening a local Cargo project. The GitHub Actions workflow asserts that both `ubuntu-24.04` jobs are x86-64, runs unit tests, lint, debug and release-variant assembly, then runs the instrumentation suite on an API 36 x86_64 emulator. It captures an Academy screenshot from that emulator after the UI suite passes. Results remain unknown until this updated workflow completes successfully; its CI-only release assembly is not signed or published.
 
 ## Not yet covered
 
-There are no instrumentation or UI tests yet for navigation, project creation, persistence after process death, rotation, adaptive layouts, font scaling, theme behavior, import/export, external links, low-memory behavior, or accessibility. There are no compiler/execution tests because no compiler backend exists.
+The initial UI suite does not cover persistence after process death, rotation, adaptive layouts, font scaling, theme behavior, import/export, external links, low-memory behavior, or accessibility. There are no compiler/execution tests because no compiler backend exists.
 
 ## Environment test status
 
-The current Windows computer has no modern JDK/Android SDK and exposes no ADB device. The connected phone is a GrapheneOS device linked only for messaging; no ADB or installation channel is available in this task. No emulator or physical-device execution has been performed. Do not describe this as device-tested.
+The current development Sandbox is ARM64 and is not used to execute Android SDK binaries. The updated workflow is intended to perform Android compilation and emulator tests on `ubuntu-24.04` x86-64, but that run must pass before its results can be reported. The connected phone is a GrapheneOS device linked only for messaging; no ADB or installation channel is available in this task. No physical-device installation has been performed. Do not describe the app as physical-device-tested.
 
 ## Required compiler validation before release
 
