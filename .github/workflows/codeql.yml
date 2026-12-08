@@ -48,7 +48,8 @@ jobs:
           queries: security-extended
 
       - name: Build Android app for analysis
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        # Cached Kotlin outputs bypass the compiler, leaving CodeQL with no source to extract.
+        run: ./gradlew --no-daemon --stacktrace --no-build-cache clean assembleDebug
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

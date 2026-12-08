@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -28,8 +29,8 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("mismatched-types diagnostic", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithText(MemorialDedication.NAME).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(MemorialDedication.DATES).assertIsDisplayed()
-        composeRule.onNodeWithText(MemorialDedication.QUOTE, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(MemorialDedication.DATES).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(MemorialDedication.QUOTE, substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -50,6 +51,10 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("Create").performClick()
 
         composeRule.onNodeWithText("Created $projectName in app-private storage.").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Open src/main.rs in Forge")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
         composeRule.onNodeWithText("Write Rust source").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Compiler status").performScrollTo().assertIsDisplayed()
