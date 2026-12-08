@@ -29,8 +29,10 @@ The expected debug output is `app/build/outputs/apk/debug/app-debug.apk`. It is 
 
 ## Current verification status
 
-The active Sandbox currently has JDK 21; the Gradle 9.9.3 wrapper's `help` task succeeds. This ARM Sandbox has no compatible Android SDK platform/build tools; Android tasks cannot be verified here. A separate pure-JVM harness passed 16 lesson-catalog, challenge-catalog, and archive-helper tests before the Room changes, but that does not compile the Android UI, Room processor, or SAF integration. The Room implementation passed Android CI's unit tests, lint, and debug assembly; CodeQL and Dependency Review also passed on the latest validated source commit. Its CI-generated version-1 Room schema is checked in under `app/schemas/`. No ADB connection to the GrapheneOS phone is available, so there has been no emulator or physical-device install, screenshot capture, or performance measurement.
+The Android workflow is configured to run on GitHub-hosted `ubuntu-24.04` and asserts `uname -m` is `x86_64` before building. It installs JDK 21 and Android SDK Platform 36 / Build Tools 36.0.0, then runs unit tests, lint, and debug and release variant assembly. The release assembly is a CI-only compile check; it is not signed, uploaded, or published. A dependent job runs the Compose instrumentation suite on an API 36 x86_64 emulator and captures an actual Academy screenshot only after the tests pass.
+
+The latest successful Android CI and CodeQL runs before this workflow change were on commit `0c7b56d`; they covered the previous unit-test, lint, debug-assembly, and static-analysis configuration. The newly added release-variant and emulator checks remain unverified until the workflow completes successfully. Android SDK binaries are not run on this ARM64 Sandbox. No ADB connection to the GrapheneOS phone is available, so there is still no physical-device install or on-device performance measurement.
 
 ## Release signing
 
-No signing key is present in this repository and no production APK has been created. Do not commit a keystore or signing password. Production signing requires a secure owner-controlled key-generation and handoff process after the app is release-ready.
+No signing key is present in this repository and no production APK has been created. Do not commit a keystore or signing password. Production signing requires a secure owner-controlled key-generation and handoff process after the app is release-ready. No APK from the CI release-variant assembly is uploaded or published.
