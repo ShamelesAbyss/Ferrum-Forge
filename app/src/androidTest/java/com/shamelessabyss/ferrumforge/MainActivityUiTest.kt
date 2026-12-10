@@ -118,10 +118,10 @@ class MainActivityUiTest {
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()
-        composeRule.onNodeWithText("Write Rust source")
-            .performScrollTo()
-            .performTextReplacement(source)
-            .performTextInputSelection(TextRange(0))
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        editor.performScrollTo()
+        editor.performTextReplacement(source)
+        editor.performTextInputSelection(TextRange(0))
 
         composeRule.onNodeWithText("Library").performClick()
         composeRule.onNodeWithText("Forge").performClick()
