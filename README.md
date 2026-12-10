@@ -15,6 +15,7 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 - A simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
 - A multiline Rust draft editor with debounced app-private autosave, lexical-only syntax hints, in-file search, common-token shortcuts, and an optional offline Bellatrix hint for a selected excerpt. These hints are not compiler diagnostics.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
+- A local Forge Shell with bounded, path-confined `help`, `clear`, `pwd`, `ls`, `cd`, `cat`, `history`, and `status` commands for the active draft/project. Rust/Cargo compilation and program execution remain disabled.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
 - Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
 - 20 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.

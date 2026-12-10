@@ -44,12 +44,21 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun shellClearlyDisclosesThatCompilationIsUnavailable() {
+    fun shellRunsLocalHelpAndDoesNotPretendRustCompilationWorks() {
         composeRule.onNodeWithText("Shell").performClick()
-        composeRule.onNodeWithText("Backend not installed").assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "No fabricated compiler version, build result, or program output is shown."
-        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Enter command").performTextInput("help")
+        composeRule.onNodeWithText("Run").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Supported: help, clear, pwd, ls, cd, cat, history, status", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Supported: help, clear, pwd, ls, cd, cat, history, status", substring = true)
+            .performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Enter command").performTextInput("cargo check")
+        composeRule.onNodeWithText("Run").performClick()
+        composeRule.onNodeWithText("Rust compiler/Cargo backend unavailable; no command was executed.", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -164,6 +173,24 @@ class MainActivityUiTest {
             assertTrue(listing.truncated)
             assertEquals("Cargo.toml", listing.paths[0])
             assertEquals("src/main.rs", listing.paths[1])
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun projectFileReaderIsBoundedAndRejectsTraversal() = runBlocking {
+        val project = LocalProjectStore.createProject(
+            composeRule.activity,
+            "shell-read-${System.currentTimeMillis()}"
+        ).getOrThrow()
+        try {
+            assertTrue(LocalProjectStore.readProjectText(composeRule.activity, project.absolutePath, "Cargo.toml")
+                .contains("[package]"))
+            val failure = runCatching {
+                LocalProjectStore.readProjectText(composeRule.activity, project.absolutePath, "../Cargo.toml")
+            }.exceptionOrNull()
+            assertTrue("Path traversal must be rejected", failure is IllegalArgumentException)
         } finally {
             project.deleteRecursively()
         }

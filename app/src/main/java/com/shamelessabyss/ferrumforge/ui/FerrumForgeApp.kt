@@ -30,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -58,12 +60,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
@@ -71,6 +77,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -295,7 +302,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                                 }
                             }
                         )
-                        ForgeRoute.TERMINAL -> TerminalPage()
+                        ForgeRoute.TERMINAL -> TerminalPage(context, activeProjectFolder, editorText)
                         ForgeRoute.LIBRARY -> LibraryPage(context)
                         ForgeRoute.BELLATRIX -> BellatrixPage()
                     }
@@ -917,19 +924,178 @@ private fun ProjectChallengeCard(challenge: ProjectChallenge, isCompleted: Boole
     }
 }
 
+private fun resolveShellPath(base: String, input: String): String? {
+    if (input.isBlank() || input.contains('\u0000')) return null
+    val parts = if (input.startsWith('/')) mutableListOf() else base.split('/').filter(String::isNotEmpty).toMutableList()
+    input.replace('\\', '/').split('/').forEach { segment ->
+        when (segment) {
+            "", "." -> Unit
+            ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
+            else -> parts += segment
+        }
+    }
+    return parts.joinToString("/")
+}
+
 @Composable
-private fun TerminalPage() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        HeroCard("FORGE SHELL", "An honest terminal starts with real tools.", "This screen is reserved for verified Rust/Cargo integration.", MaterialTheme.colorScheme.tertiary)
-        ForgeCard {
-            Text("Backend not installed", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("This source build does not include rustc, Cargo, a WASI runtime, or a remote build service. Commands such as cargo run and rustc --version are not enabled.", style = MaterialTheme.typography.bodyMedium)
-            Text("No fabricated compiler version, build result, or program output is shown.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+private fun TerminalPage(context: Context, projectFolder: String?, editorText: String) {
+    val stringListSaver = remember {
+        listSaver<List<String>, String>(save = { it }, restore = { it })
+    }
+    var workingDirectory by rememberSaveable(projectFolder) { mutableStateOf("") }
+    var commandInput by rememberSaveable { mutableStateOf("") }
+    var commandHistory by rememberSaveable(stateSaver = stringListSaver) { mutableStateOf(emptyList()) }
+    var historyIndex by rememberSaveable { mutableIntStateOf(0) }
+    var output by rememberSaveable(stateSaver = stringListSaver) {
+        mutableStateOf(listOf("Ferrum Forge local shell. Type help for supported commands."))
+    }
+    var commandBusy by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val outputScroll = rememberScrollState()
+
+    LaunchedEffect(output.size) { outputScroll.animateScrollTo(outputScroll.maxValue) }
+
+    fun finishShellCommand(command: String, response: String) {
+        output = (output + listOf("$ $command", response)).takeLast(300)
+        commandBusy = false
+    }
+
+    fun submitCommand() {
+        val sourceLine = commandInput.trim()
+        if (sourceLine.isEmpty() || commandBusy) return
+        commandInput = ""
+        commandHistory = (commandHistory + sourceLine).takeLast(100)
+        historyIndex = commandHistory.size
+        val tokens = sourceLine.split(Regex("\\s+")).filter(String::isNotEmpty)
+        val name = tokens.firstOrNull()?.lowercase().orEmpty()
+        if (name == "clear" && tokens.size == 1) {
+            output = emptyList()
+            return
         }
-        ForgeCard {
-            Text("Why this is a hard boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Android restricts launching a native executable written into an app's writable home directory for modern target SDKs. A sandboxed WASI route is under investigation; this screen will stay unavailable until a real backend is integrated and tested.", style = MaterialTheme.typography.bodyMedium)
+
+        commandBusy = true
+        scope.launch {
+            val result = try {
+                when (name) {
+                    "help" -> if (tokens.size == 1) {
+                        "Supported: help, clear, pwd, ls, cd, cat, history, status. Commands operate only on the app-private workspace. Rust/Cargo compilation commands are disabled because no compiler backend is installed."
+                    } else "Usage: help"
+                    "pwd" -> if (tokens.size == 1) "/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}" else "Usage: pwd"
+                    "status" -> if (tokens.size == 1) {
+                        "Local workspace shell ready. Rust compiler unavailable; no source has been compiled or executed."
+                    } else "Usage: status"
+                    "history" -> if (tokens.size == 1) commandHistory.mapIndexed { index, command -> "${index + 1}  $command" }.joinToString("\n").ifEmpty { "Command history is empty." } else "Usage: history"
+                    "ls" -> if (tokens.size <= 2) {
+                        val target = if (tokens.size == 1) workingDirectory else resolveShellPath(workingDirectory, tokens[1])
+                            ?: return@launch finishShellCommand(sourceLine, "! Path would leave the workspace.")
+                        val paths = projectFolder?.let { LocalProjectStore.listProjectFiles(context, it) }
+                        if (target.isNotEmpty() && (paths == null || paths.paths.none { it.startsWith("$target/") })) {
+                            "! Not a workspace directory: $target"
+                        } else {
+                            val entries = if (projectFolder == null) {
+                                if (target.isEmpty()) listOf("main.rs") else emptyList()
+                            } else {
+                                paths!!.paths.mapNotNull { path ->
+                                    val remainder = if (target.isEmpty()) path else path.removePrefix("$target/").takeIf { path.startsWith("$target/") }
+                                    remainder?.takeIf(String::isNotEmpty)?.substringBefore('/')
+                                }.distinct().sorted()
+                            }
+                            buildString {
+                                append(entries.joinToString("  ").ifEmpty { "(empty directory)" })
+                                if (paths?.truncated == true) append("\n! Listing is capped at 300 files.")
+                            }
+                        }
+                    } else "Usage: ls [path]"
+                    "cd" -> if (tokens.size <= 2) {
+                        val target = if (tokens.size == 1) "" else resolveShellPath(workingDirectory, tokens[1])
+                            ?: return@launch finishShellCommand(sourceLine, "! Path would leave the workspace.")
+                        val paths = projectFolder?.let { LocalProjectStore.listProjectFiles(context, it) }
+                        val exists = target.isEmpty() || paths?.paths?.any { it.startsWith("$target/") } == true
+                        if (exists) {
+                            workingDirectory = target
+                            "Working directory: /workspace${if (target.isEmpty()) "" else "/$target"}"
+                        } else "! Not a workspace directory: $target"
+                    } else "Usage: cd [directory]"
+                    "cat" -> if (tokens.size == 2) {
+                        val target = resolveShellPath(workingDirectory, tokens[1])
+                            ?: return@launch finishShellCommand(sourceLine, "! Path would leave the workspace.")
+                        val text = when {
+                            projectFolder == null && target == "main.rs" -> editorText
+                            projectFolder != null && target == "src/main.rs" -> editorText
+                            projectFolder != null -> LocalProjectStore.readProjectText(context, projectFolder, target)
+                            else -> error("No such workspace file: $target")
+                        }
+                        if (text.length > 64 * 1024) text.take(64 * 1024) + "\n[output truncated at 64 KiB]" else text.ifEmpty { "(empty file)" }
+                    } else "Usage: cat <file>"
+                    "cargo", "rustc" -> "! Rust compiler/Cargo backend unavailable; no command was executed."
+                    else -> "! Unsupported command. Type help for supported commands."
+                }
+            } catch (error: Exception) {
+                "! ${error.message ?: "Command failed."}"
+            }
+            finishShellCommand(sourceLine, result)
         }
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("FORGE SHELL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                Text("/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+            }
+            Text(if (projectFolder == null) "Draft" else projectFolder.substringAfterLast('/'), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Card(Modifier.weight(1f).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxSize().verticalScroll(outputScroll).padding(12.dp)) {
+                output.forEach { line ->
+                    val isError = line.startsWith("! ")
+                    val isPrompt = line.startsWith("$ ")
+                    Text(
+                        line.removePrefix("! "),
+                        color = when { isError -> MaterialTheme.colorScheme.error; isPrompt -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (commandBusy) Text("Working…", color = MaterialTheme.colorScheme.tertiary, fontFamily = FontFamily.Monospace)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = commandInput,
+                onValueChange = { commandInput = it },
+                modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            if (commandHistory.isNotEmpty()) {
+                                historyIndex = (historyIndex - 1).coerceAtLeast(0)
+                                commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                            }
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            if (historyIndex < commandHistory.lastIndex) {
+                                historyIndex += 1
+                                commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                            } else {
+                                historyIndex = commandHistory.size
+                                commandInput = ""
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                },
+                label = { Text("Enter command") },
+                singleLine = true,
+                enabled = !commandBusy,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitCommand() })
+            )
+            Button(onClick = { submitCommand() }, enabled = !commandBusy && commandInput.isNotBlank()) { Text("Run") }
+        }
+        Text("App-private file reads only. No shell subprocess, Rust compilation, or program execution is enabled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

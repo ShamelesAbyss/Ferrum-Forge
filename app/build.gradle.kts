@@ -38,7 +38,7 @@ android {
     }
 
     sourceSets {
-        getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("generated/wasi-test-assets"))
+        getByName("androidTest").assets.srcDir(layout.buildDirectory.get().asFile.resolve("generated/wasi-test-assets"))
     }
 
     testOptions {

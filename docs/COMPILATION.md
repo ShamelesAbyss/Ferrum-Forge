@@ -4,6 +4,8 @@
 
 Rust compilation is not available in Ferrum Forge. The editor cannot compile or run learner source, and the app does not show simulated compiler output.
 
+Forge Shell currently provides only `help`, `clear`, `pwd`, `ls`, `cd`, `cat`, `history`, and `status` over the active app-private draft or project. `cat` reads bounded UTF-8 files through canonical-path checks; commands do not launch subprocesses or modify project files. `cargo` and `rustc` commands return an explicit unavailable message and are not run. The shell does not accept program stdin because no program execution backend is connected.
+
 The repository contains a prototype JNI runner built around WebAssembly Micro Runtime (WAMR). It accepts a precompiled WebAssembly module and is intended for WASI Preview 1 modules. Source-level protections include module-size, memory, table, vector-count, output, timeout, and cancellation limits, rejection of start sections and imported tables, and no filesystem preopens. It also rejects `wasi_snapshot_preview1.poll_oneoff`: WAMR's configured single-thread WASI implementation can block in a host sleep that its terminate API does not interrupt. Such modules receive an explicit error rather than running without a reliable cancellation bound. This runner has not yet passed an Android build or emulator test for the current changes. It is not connected to the editor.
 
 ## Selected architecture

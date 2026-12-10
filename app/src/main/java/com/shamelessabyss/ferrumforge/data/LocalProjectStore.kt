@@ -103,6 +103,29 @@ object LocalProjectStore {
         sourceFile.readText(Charsets.UTF_8)
     }
 
+    suspend fun readProjectText(
+        context: Context,
+        projectFolder: String,
+        relativePath: String,
+        maxBytes: Long = 256L * 1024L
+    ): String = withContext(Dispatchers.IO) {
+        val root = safeProjectRoot(context, projectFolder)
+        val normalized = relativePath.replace('\\', '/')
+        require(normalized.isNotBlank() && !normalized.startsWith('/') && !normalized.contains('\u0000')) {
+            "Project path must be relative."
+        }
+        require(normalized.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+            "Project path contains an unsupported segment."
+        }
+        val file = File(root, normalized).canonicalFile
+        require(file.path.startsWith(root.path + File.separator)) {
+            "Project file resolves outside app-private storage."
+        }
+        require(file.isFile) { "Project file does not exist: $normalized" }
+        require(file.length() <= maxBytes) { "Project file exceeds the shell's 256 KiB read limit." }
+        file.readText(Charsets.UTF_8)
+    }
+
     suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) = withContext(Dispatchers.IO) {
         val root = safeProjectRoot(context, projectFolder)
         val sourceFile = File(root, "src/main.rs").canonicalFile
