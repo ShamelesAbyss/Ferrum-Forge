@@ -1,21 +1,37 @@
 # Testing
 
-## Automated tests in this source milestone
+## Tests in the repository
 
-`LessonCatalogTest` checks unique lesson identifiers, minimum catalog count, non-empty exercise fields, valid quiz answer indices, distinct guidance for selected Rust diagnostic codes (including E0382, E0381, E0502, E0308, E0277, and E0599), and the assistant's rule-based scope disclosure.
+`LessonCatalogTest` checks unique lesson identifiers, a minimum catalog count, required exercise fields, quiz answer indices, selected diagnostic guidance, and Bellatrix's rule-based scope disclosure.
 
-`ForgeDatabaseTest` uses Robolectric to exercise Room metadata reconciliation, favorite ordering and persistence, stale-project pruning, and self-reported challenge completion validation/clearing. These unit tests do not replace Android-device tests or validate Rust compilation/execution.
+`ForgeDatabaseTest` uses Robolectric to test Room metadata reconciliation, favorite ordering, stale-project pruning, and challenge-completion validation and clearing.
 
-`MainActivityUiTest` adds emulator-driven Compose coverage for a supported offline E0308 hint and the dedication, the shell's explicit unavailable-backend disclosure, and creating then opening a local Cargo project. The GitHub Actions workflow asserts that both `ubuntu-24.04` jobs are x86-64, runs unit tests, lint, debug and release-variant assembly, then runs the instrumentation suite on an API 36 x86_64 emulator. It captures an Academy screenshot from that emulator after the UI suite passes. Results remain unknown until this updated workflow completes successfully; its CI-only release assembly is not signed or published.
+`MainActivityUiTest` covers a supported offline E0308 hint and the dedication, the shell's unavailable-backend disclosure, creating and opening a local Cargo project, editor text across orientation changes, editor caret and lesson-demo state across route changes, missing-project-source handling, and bounded project-tree ordering/truncation.
 
-## Not yet covered
+`WamrExecutionInstrumentedTest` contains API-device tests for Rust WASI stdout and stderr, nonzero exit status, filesystem isolation, malformed modules, rejected start sections and blocking `poll_oneoff`, preflight caps for attacker-controlled function counts, memory and table limits, imported tables, invalid section order, output truncation, timeout, active-run cancellation, and queued-run cancellation isolation. The suite requires generated WASI fixture modules. These Android tests have not been run against the current uncommitted source.
 
-The initial UI suite does not cover persistence after process death, rotation, adaptive layouts, font scaling, theme behavior, import/export, external links, low-memory behavior, or accessibility. There are no compiler/execution tests because no compiler backend exists.
+## Checks completed in the current Sandbox
 
-## Environment test status
+The pinned Rust toolchain `1.97.1` compiled six fixtures for `wasm32-wasip1`; their generated SHA-256 values verified successfully. A host-only `g++ -fsyntax-only` check passed for the updated JNI source against pinned WAMR headers, and `git diff --check` passed. A source-level WASM inspection confirmed these fixtures do not import `poll_oneoff` and declare bounded tables with explicit maxima.
 
-The current development Sandbox is ARM64 and is not used to execute Android SDK binaries. The updated workflow is intended to perform Android compilation and emulator tests on `ubuntu-24.04` x86-64, but that run must pass before its results can be reported. The connected phone is a GrapheneOS device linked only for messaging; no ADB or installation channel is available in this task. No physical-device installation has been performed. Do not describe the app as physical-device-tested.
+The Sandbox host is `aarch64`. No Android SDK or Gradle Android build was run here. The C++ syntax check does not test Android linking, JNI loading, emulator execution, or the guest sandbox.
 
-## Required compiler validation before release
+## Required hosted Android validation
 
-Tests must include previously unseen valid source, syntax/type/ownership/borrowing failures, standard input/output/error, exit status, unit tests, multiple files, Cargo dependencies, cancellation of infinite loops, time and memory limits, output caps, offline operation, and network-failure behavior. Validate the exact production release artifact.
+The GitHub workflow targets `ubuntu-24.04` and checks that the runner reports `x86_64`. It is configured to run unit tests, lint, debug and release-variant assembly, then API 36 x86-64 emulator instrumentation and an app launch. The current local source changes have not yet been pushed to a run of that workflow. Report their build and test results only after the full logs and artifacts have been checked.
+
+The release workflow must also verify the universal APK contains `arm64-v8a` and `x86_64` libraries, is production-signed and non-debuggable, passes `zipalign` and signature verification, installs and runs on the emulator, and matches its checksum and release manifest.
+
+## Coverage still needed
+
+Current tests do not verify process-death recovery, fold/unfold state preservation, adaptive panel accessibility and resizing, archive import/export, font scaling, low-memory recovery, or physical-device behavior. Orientation changes are covered by a UI instrumentation test, but the current source has not yet passed it on an emulator.
+
+The current product cannot compile learner source. No test yet establishes offline cold-start compiler availability, compile diagnostics, network denial, Cargo dependency/build-script rejection, multi-file compilation, or the compile-to-WAMR execution bridge.
+
+## Device compatibility
+
+The connected phone is a GrapheneOS device linked for messaging only. There is no ADB or app-install channel available in this task. Physical ARM64 and GrapheneOS installation and execution are unverified. API 36 x86-64 emulator success, when obtained on the current source, must not be presented as ARM64 device verification.
+
+## Compiler acceptance criteria
+
+Before release, tests must compile previously unseen Rust source and cover syntax, type, ownership, and borrowing errors. They must verify stdin, stdout, stderr, exit status, Rust tests, multiple files, supported and rejected dependency cases, offline operation, and attempted network access. Runtime tests must cover cancellation, timeout, output caps, memory and table limits, and filesystem isolation. The production release artifact itself must be installed and exercised.

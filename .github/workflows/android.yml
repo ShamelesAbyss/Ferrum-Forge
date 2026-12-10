@@ -44,7 +44,7 @@ jobs:
       - name: Install required SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Run unit tests, lint, and assemble debug and release variants
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
@@ -89,7 +89,12 @@ jobs:
       - name: Install SDK packages and accept licenses
         run: |
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Install pinned Rust WASI target and build execution fixtures
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --target wasm32-wasip1
+          ./tools/build_wasi_smoke_fixtures.sh
 
       - name: Enable KVM for the emulator
         run: |

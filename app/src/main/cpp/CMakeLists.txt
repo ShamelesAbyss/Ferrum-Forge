@@ -1,0 +1,56 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(ferrum_wasi LANGUAGES C CXX ASM)
+
+include(FetchContent)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(WAMR_BUILD_TARGET "AARCH64")
+elseif(ANDROID_ABI STREQUAL "x86_64")
+    set(WAMR_BUILD_TARGET "X86_64")
+else()
+    message(FATAL_ERROR "Ferrum Forge packages only arm64-v8a and x86_64, got ${ANDROID_ABI}")
+endif()
+
+FetchContent_Declare(
+    wamr_source
+    GIT_REPOSITORY https://github.com/bytecodealliance/wasm-micro-runtime.git
+    GIT_TAG 0fa421193212b3fb45c7f59ec53662cc2851fcc7
+    GIT_SHALLOW FALSE
+    GIT_PROGRESS TRUE
+)
+FetchContent_GetProperties(wamr_source)
+if(NOT wamr_source_POPULATED)
+    FetchContent_Populate(wamr_source)
+endif()
+
+set(WAMR_ROOT_DIR "${wamr_source_SOURCE_DIR}")
+set(IWASM_DIR "${WAMR_ROOT_DIR}/core/iwasm")
+set(SHARED_DIR "${WAMR_ROOT_DIR}/core/shared")
+set(WAMR_BUILD_PLATFORM "android")
+set(WAMR_BUILD_INTERP 1)
+set(WAMR_BUILD_FAST_INTERP 1)
+set(WAMR_BUILD_AOT 0)
+set(WAMR_BUILD_JIT 0)
+set(WAMR_BUILD_FAST_JIT 0)
+set(WAMR_BUILD_LIBC_BUILTIN 1)
+set(WAMR_BUILD_LIBC_WASI 1)
+set(WAMR_BUILD_MULTI_MODULE 0)
+set(WAMR_BUILD_LIB_PTHREAD 0)
+set(WAMR_BUILD_LIB_WASI_THREADS 0)
+set(WAMR_BUILD_SIMD 0)
+
+include("${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake")
+
+add_library(ferrum_wamr STATIC ${WAMR_RUNTIME_LIB_SOURCE})
+set_target_properties(ferrum_wamr PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ferrum_wamr PUBLIC "${IWASM_DIR}/include")
+
+add_library(ferrum_wasi SHARED ferrum_wasi_jni.cpp)
+target_compile_features(ferrum_wasi PRIVATE cxx_std_17)
+target_compile_options(ferrum_wasi PRIVATE -Wall -Wextra -Wformat -Wformat-security)
+target_include_directories(ferrum_wasi PRIVATE "${IWASM_DIR}/include")
+target_link_libraries(ferrum_wasi PRIVATE ferrum_wamr log android dl m)
+
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    target_compile_options(ferrum_wasi PRIVATE -O2 -fvisibility=hidden)
+endif()

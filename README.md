@@ -6,7 +6,7 @@
 
 Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
-> **Development status — not a stable release.** This repository is an early functional slice, not Ferrum Forge 1.0.0. It does not yet include a Rust compiler or execution backend, does not publish an APK, and has not been validated on a physical Android device. There is no `v1.0.0` release.
+> **Development status — not a stable release.** This repository is an early functional slice, not Ferrum Forge 1.0.0. A pinned WAMR/WASI runner prototype and emulator fixtures are under development, but the runner is not connected to the editor and no offline Rust source compiler is packaged. There is no `v1.0.0` release.
 
 ## What works in this source slice
 
@@ -24,9 +24,9 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 
 ## Compiler and execution status
 
-Rust compilation is the central product risk and is **not implemented in this source slice**. Forge Shell does not claim a compiler version or display simulated results. The editor cannot compile or run code yet. The compilation investigation is documented in [docs/COMPILATION.md](docs/COMPILATION.md).
+Rust compilation remains unavailable. The Android source now contains a pinned WAMR JNI prototype that can run a precompiled WASI module with bounded output, memory, timeout, and cancellation controls. It is not yet validated on Android or connected to the editor. Forge does not claim a compiler version or display simulated results. The implementation status and remaining validation gates are documented in [docs/COMPILATION.md](docs/COMPILATION.md).
 
-The research found that Android's documented security rules block ordinary apps targeting API 29 and above from invoking `exec()` on native executables written into the app's writable home directory. A possible direction is a genuine Rust-to-WASI toolchain with an embedded WebAssembly runtime such as WAMR, but packaging an offline compiler and safely running arbitrary student projects inside this app still requires a working prototype and device testing. Until then, no full Rust execution claim is made.
+The selected architecture uses an offline Rust-to-WASI compiler in a packaged WebView and a local WAMR runner in the Android process. The compiler bundle, restricted bridge, and local compile-to-run workflow are not implemented. No user source is uploaded, and compile/run controls stay unavailable until the compiler and runtime pass the required tests.
 
 ## Screenshots
 
@@ -40,7 +40,7 @@ The project is configured for Android Gradle Plugin 9.5.3, Gradle 9.9.3, JDK 17,
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
-See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. The wrapper was verified locally and a separate pure-JVM harness passed the catalog and archive unit tests. GitHub CI validates pushed source; this Sandbox has no Android SDK, so Android build tasks cannot be run locally here. Physical-device validation and a verified production release build are still pending.
+See [docs/BUILDING.md](docs/BUILDING.md) for the current setup and known limitations. Android builds and device tests must run on the x86-64 GitHub-hosted workflow. No production-signed release artifact has been produced or published.
 
 ## Repository map
 
@@ -54,7 +54,7 @@ docs/                         Architecture, compiler research, curriculum and po
 
 ## Privacy and safety
 
-The app's source, draft, project files, and progress remain in app-private storage in this build. Project archives leave or enter that storage only through a user-selected Storage Access Framework document. Backup is disabled. There is no compiler backend, remote build service, AI connection, analytics, or network permission. Official documentation links open only when the user taps them. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+The app's source, draft, project files, and progress remain in app-private storage in this build. Project archives leave or enter that storage only through a user-selected Storage Access Framework document. Backup is disabled. There is no integrated compiler, remote build service, AI connection, analytics, or network permission. Official documentation links open only when the user taps them. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 

@@ -7,8 +7,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.shamelessabyss.ferrumforge.data.MemorialDedication
+import com.shamelessabyss.ferrumforge.data.LocalProjectStore
+import android.content.pm.ActivityInfo
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,5 +68,104 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
         composeRule.onNodeWithText("Write Rust source").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Compiler status").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun editorBufferSurvivesRotationBetweenCompactAndExpandedWorkspace() {
+        val source = "fn main() { println!(\"rotation-buffer-preserved\"); }"
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Write Rust source")
+            .performScrollTo()
+            .performTextReplacement(source)
+
+        try {
+            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+
+            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+        } finally {
+            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    @Test
+    fun lessonDemoStateSurvivesNavigationAwayAndBack() {
+        composeRule.onNodeWithText("Your first Rust program").performScrollTo().performClick()
+        composeRule.onNodeWithText("Move value to second").performScrollTo().performClick()
+        composeRule.onNodeWithText("String ownership currently belongs to second.")
+            .performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+
+        composeRule.onNodeWithText("String ownership currently belongs to second.")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun editorCaretSurvivesRouteRemovalAndRestoration() {
+        val source = "fn main() { println!(\"caret-state\"); }"
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Write Rust source")
+            .performScrollTo()
+            .performTextReplacement(source)
+            .performTextInputSelection(TextRange(0))
+
+        composeRule.onNodeWithText("Library").performClick()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Write Rust source")
+            .performScrollTo()
+            .performTextInput("// retained-caret\n")
+
+        composeRule.onNodeWithText("// retained-caret\n$source", substring = true)
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun missingProjectSourceIsReportedWithoutOpeningOrRecreatingIt() = runBlocking {
+        val project = LocalProjectStore.createProject(
+            composeRule.activity,
+            "missing-source-${System.currentTimeMillis()}"
+        ).getOrThrow()
+        val source = File(project, "src/main.rs")
+        try {
+            assertTrue(source.delete())
+            composeRule.onNodeWithText("Projects").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Open src/main.rs in Forge")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
+            composeRule.onNodeWithText("Project is missing src/main.rs.").assertIsDisplayed()
+            assertFalse(source.exists())
+            assertTrue(composeRule.onAllNodesWithText("Write Rust source")
+                .fetchSemanticsNodes().isEmpty())
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun projectTreeRetainsCargoFilesAndReportsItsCap() = runBlocking {
+        val project = LocalProjectStore.createProject(
+            composeRule.activity,
+            "tree-test-${System.currentTimeMillis()}"
+        ).getOrThrow()
+        try {
+            val generated = File(project, "generated")
+            assertTrue(generated.mkdirs())
+            repeat(305) { index -> File(generated, "file-%03d.rs".format(index)).writeText("// test") }
+
+            val listing = LocalProjectStore.listProjectFiles(composeRule.activity, project.absolutePath)
+            assertEquals(300, listing.paths.size)
+            assertTrue(listing.truncated)
+            assertEquals("Cargo.toml", listing.paths[0])
+            assertEquals("src/main.rs", listing.paths[1])
+        } finally {
+            project.deleteRecursively()
+        }
     }
 }

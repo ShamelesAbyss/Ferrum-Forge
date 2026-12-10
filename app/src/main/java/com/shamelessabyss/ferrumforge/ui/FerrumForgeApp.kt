@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,7 @@ import com.shamelessabyss.ferrumforge.data.MemorialDedication
 import com.shamelessabyss.ferrumforge.data.ProjectChallenge
 import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
+import com.shamelessabyss.ferrumforge.data.ProjectFileListing
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
@@ -102,6 +104,11 @@ import kotlinx.coroutines.withContext
 
 private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
 private const val BELLATRIX_SELECTION_LIMIT = 2_000
+private suspend fun persistEditorSource(context: Context, projectFolder: String?, source: String) {
+    if (projectFolder == null) LocalProjectStore.saveDraft(context, source)
+    else LocalProjectStore.saveProjectMain(context, projectFolder, source)
+}
+
 private val RUST_EDITOR_SHORTCUTS = listOf(
     RustEditorSnippet("Tab", "    "),
     RustEditorSnippet("Parens ()", "()", cursorOffset = 1),
@@ -139,10 +146,34 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(context) {
-        if (route == ForgeRoute.ACADEMY.name && editorText == STARTER_SOURCE) {
-            editorText = LocalProjectStore.readDraft(context)
+    var saveMessage by rememberSaveable { mutableStateOf("Loading saved draft…") }
+    var draftLoaded by rememberSaveable { mutableStateOf(false) }
+    var draftLoadAttempt by rememberSaveable { mutableIntStateOf(0) }
+    val routeStateHolder = rememberSaveableStateHolder()
+    LaunchedEffect(context, draftLoadAttempt) {
+        if (!draftLoaded) {
+            if (activeProjectFolder == null && editorText == STARTER_SOURCE) {
+                runCatching { LocalProjectStore.readDraft(context) }
+                    .onSuccess {
+                        editorText = it
+                        draftLoaded = true
+                        saveMessage = "Draft loaded locally"
+                    }
+                    .onFailure { saveMessage = "Could not load the saved draft. Existing data was not overwritten." }
+            } else {
+                draftLoaded = true
+            }
         }
+    }
+    LaunchedEffect(editorText, activeProjectFolder, draftLoaded) {
+        if (!draftLoaded) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        saveMessage = runCatching {
+            persistEditorSource(context, activeProjectFolder, editorText)
+        }.fold(
+            { if (activeProjectFolder == null) "Draft saved in app-private storage" else "Cargo src/main.rs saved in app-private storage" },
+            { "Save failed — copy your code before leaving" }
+        )
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -166,7 +197,10 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ) { Text("FF", color = Color(0xFF10141C), fontWeight = FontWeight.Black, fontSize = 13.sp) }
                     },
                     actions = {
-                        TextButton(onClick = { route = ForgeRoute.TERMINAL.name; lessonId = null }) { Text("Shell") }
+                        TextButton(onClick = { route = ForgeRoute.TERMINAL.name }) { Text("Shell") }
+                        if (!draftLoaded) {
+                            TextButton(onClick = { draftLoadAttempt++ }) { Text("Retry draft") }
+                        }
                         TextButton(onClick = onToggleTheme) { Text(if (darkTheme) "Light" else "Dark") }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -178,7 +212,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         listOf(ForgeRoute.ACADEMY, ForgeRoute.FORGE, ForgeRoute.PROJECTS, ForgeRoute.LIBRARY, ForgeRoute.BELLATRIX).forEach { item ->
                             NavigationBarItem(
                                 selected = selectedRoute == item,
-                                onClick = { route = item.name; lessonId = null },
+                                onClick = { route = item.name },
                                 icon = { RouteGlyph(item.marker, selectedRoute == item) },
                                 label = { Text(item.label, maxLines = 1, fontSize = 10.sp) }
                             )
@@ -193,7 +227,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ForgeRoute.entries.forEach { item ->
                             NavigationRailItem(
                                 selected = selectedRoute == item,
-                                onClick = { route = item.name; lessonId = null },
+                                onClick = { route = item.name },
                                 icon = { RouteGlyph(item.marker, selectedRoute == item) },
                                 label = { Text(item.label) },
                                 alwaysShowLabel = false
@@ -202,6 +236,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
+                    routeStateHolder.SaveableStateProvider(selectedRoute.name) {
                     when (selectedRoute) {
                         ForgeRoute.ACADEMY -> AcademyPage(
                             completedIds = completed,
@@ -209,16 +244,61 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                             onSelectLesson = { lessonId = it.id },
                             onBack = { lessonId = null },
                             onComplete = { id -> scope.launch { ProgressStore.markLessonComplete(context, id) } },
-                            onOpenInForge = { source -> editorText = source; activeProjectFolder = null; lessonId = null; route = ForgeRoute.FORGE.name }
+                            onOpenInForge = { source ->
+                            scope.launch {
+                                    if (!draftLoaded) {
+                                        saveMessage = "Draft is still loading; try again in a moment."
+                                        return@launch
+                                    }
+                                    val previousSave = runCatching {
+                                        persistEditorSource(context, activeProjectFolder, editorText)
+                                    }
+                                    if (previousSave.isFailure) {
+                                        saveMessage = "Could not save the current source; it remains open."
+                                        return@launch
+                                    }
+                                    saveMessage = "Previous source saved locally"
+                                    activeProjectFolder = null
+                                    editorText = source
+                                    route = ForgeRoute.FORGE.name
+                                }
+                            }
                         )
-                        ForgeRoute.FORGE -> ForgePage(context, editorText, activeProjectFolder, onEditorChange = { editorText = it })
+                        ForgeRoute.FORGE -> ForgePage(
+                            context = context,
+                            editorText = editorText,
+                            projectFolder = activeProjectFolder,
+                            saveMessage = saveMessage,
+                            isDraftReady = draftLoaded,
+                            lesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
+                            onEditorChange = { editorText = it }
+                        )
                         ForgeRoute.PROJECTS -> ProjectsPage(
                             context = context,
-                            onOpenProject = { project, source -> editorText = source; activeProjectFolder = project.folder; route = ForgeRoute.FORGE.name; lessonId = null }
+                            onOpenProject = { project, source ->
+                            scope.launch {
+                                    if (!draftLoaded) {
+                                        saveMessage = "Draft is still loading; try again in a moment."
+                                        return@launch
+                                    }
+                                    val previousSave = runCatching {
+                                        persistEditorSource(context, activeProjectFolder, editorText)
+                                    }
+                                    if (previousSave.isFailure) {
+                                        saveMessage = "Could not save the current source; it remains open."
+                                        return@launch
+                                    }
+                                    saveMessage = "Previous source saved locally"
+                                    activeProjectFolder = project.folder
+                                    editorText = source
+                                    route = ForgeRoute.FORGE.name
+                                }
+                            }
                         )
                         ForgeRoute.TERMINAL -> TerminalPage()
                         ForgeRoute.LIBRARY -> LibraryPage(context)
                         ForgeRoute.BELLATRIX -> BellatrixPage()
+                    }
                     }
                 }
             }
@@ -246,8 +326,11 @@ private fun AcademyPage(
     onComplete: (String) -> Unit,
     onOpenInForge: (String) -> Unit
 ) {
+    val lessonStateHolder = rememberSaveableStateHolder()
     if (selectedLesson != null) {
-        LessonDetail(selectedLesson, completedIds.contains(selectedLesson.id), onBack, onComplete, onOpenInForge)
+        lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
+            LessonDetail(selectedLesson, completedIds.contains(selectedLesson.id), onBack, onComplete, onOpenInForge)
+        }
         return
     }
     LazyColumn(
@@ -401,11 +484,22 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun ForgePage(context: Context, editorText: String, projectFolder: String?, onEditorChange: (String) -> Unit) {
-    var editorValue by remember(projectFolder) { mutableStateOf(TextFieldValue(editorText)) }
-    var searchVisible by remember(projectFolder) { mutableStateOf(false) }
-    var searchQuery by remember(projectFolder) { mutableStateOf("") }
-    var selectionExplanation by remember(projectFolder) { mutableStateOf<Pair<String, String>?>(null) }
+private fun ForgePage(
+    context: Context,
+    editorText: String,
+    projectFolder: String?,
+    saveMessage: String,
+    isDraftReady: Boolean,
+    lesson: RustLesson?,
+    onEditorChange: (String) -> Unit
+) {
+    var editorValue by rememberSaveable(projectFolder, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(editorText))
+    }
+    var searchVisible by rememberSaveable(projectFolder) { mutableStateOf(false) }
+    var searchQuery by rememberSaveable(projectFolder) { mutableStateOf("") }
+    var selectionExplanationSource by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
+    var selectionExplanationText by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
     val selectionLength = (editorValue.selection.max - editorValue.selection.min).coerceAtLeast(0)
     val searchMatches = remember(editorValue.text, searchQuery) { findRustSearchMatches(editorValue.text, searchQuery) }
@@ -437,21 +531,17 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
         ) ?: return
         editorValue = editorValue.copy(selection = TextRange(match.start, match.end), composition = null)
     }
-    var saveMessage by remember { mutableStateOf("Saved locally in this app") }
-    LaunchedEffect(editorText, projectFolder) {
-        kotlinx.coroutines.delay(450)
-        saveMessage = try {
-            if (projectFolder == null) LocalProjectStore.saveDraft(context, editorText)
-            else LocalProjectStore.saveProjectMain(context, projectFolder, editorText)
-            if (projectFolder == null) "Draft saved in app-private storage" else "Cargo src/main.rs saved in app-private storage"
-        } catch (_: Exception) {
-            if (projectFolder == null) "Draft save failed — copy your code before leaving" else "Project source save failed — copy your code before leaving"
-        }
+    var projectFiles by remember(projectFolder) { mutableStateOf(ProjectFileListing(emptyList(), false)) }
+    LaunchedEffect(projectFolder) {
+        projectFiles = if (projectFolder == null) ProjectFileListing(listOf("main.rs"), false)
+        else runCatching { LocalProjectStore.listProjectFiles(context, projectFolder) }
+            .getOrDefault(ProjectFileListing(emptyList(), false))
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    val editorContent: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -498,31 +588,20 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
                     minLines = 15,
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface),
                     visualTransformation = syntaxTransformation,
-                    label = { Text("Write Rust source") }
+                    readOnly = !isDraftReady,
+                    label = { Text(if (isDraftReady) "Write Rust source" else "Loading saved source") }
                 )
-                Text("Editor shortcuts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RUST_EDITOR_SHORTCUTS.forEach { snippet ->
-                        OutlinedButton(onClick = {
-                            val updated = insertRustSnippet(editorValue, snippet)
-                            editorValue = updated
-                            onEditorChange(updated.text)
-                        }) {
-                            Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
-                        }
-                    }
-                }
                 if (selectedSource != null) {
                     OutlinedButton(
-                        onClick = { selectionExplanation = selectedSource to RustCoach.explain(selectedSource) },
+                        onClick = {
+                            selectionExplanationSource = selectedSource
+                            selectionExplanationText = RustCoach.explain(selectedSource)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Ask Bellatrix about selection")
                     }
-                    selectionExplanation?.takeIf { it.first == selectedSource }?.let { (_, explanation) ->
+                    selectionExplanationText?.takeIf { selectionExplanationSource == selectedSource }?.let { explanation ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("BELLATRIX · OFFLINE HINT", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
                             Text(selectedSource, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -538,10 +617,102 @@ private fun ForgePage(context: Context, editorText: String, projectFolder: Strin
         }
         ForgeCard {
             Text("Compiler status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("No rustc/Cargo backend is packaged or connected in this build. Compile and Run are intentionally unavailable; no console output is simulated.", style = MaterialTheme.typography.bodyMedium)
+            Text("The local WASI runtime is being integrated, but the offline rustc/Cargo toolchain bundle is not yet packaged. Rust Compile and Run remain unavailable; no console output is simulated.", style = MaterialTheme.typography.bodyMedium)
             Text("Your code is stored locally and is not sent to a service.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         }
     }
+    }
+    AdaptiveWorkspace(
+        editor = editorContent,
+        modifier = Modifier.fillMaxSize(),
+        compactBottomNavigation = false,
+        projectTree = {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    projectFolder?.substringAfterLast('/') ?: "Local draft",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "APP-PRIVATE FILES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                projectFiles.paths.forEach { path ->
+                    Text(
+                        text = if (path == "src/main.rs" || (projectFolder == null && path == "main.rs")) "●  $path" else "  $path",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (path == "src/main.rs" || (projectFolder == null && path == "main.rs")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (projectFiles.truncated) {
+                    Text("Showing the first 300 paths; this project tree is truncated.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (projectFolder == null) {
+                    Text("Open a Cargo project to browse its files.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        terminal = {
+            ForgeCard {
+                Text("Local run panel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("The WASM runtime bridge is in progress. The offline rustc/Cargo compiler is not yet packaged, so this panel does not execute Rust or fabricate output.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        bellatrix = {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("OFFLINE GUIDE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                if (selectedSource == null) {
+                    Text("Select a short piece of Rust, then choose Ask Bellatrix. Your selection stays on this device.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text(selectedSource, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        selectionExplanationText?.takeIf { selectionExplanationSource == selectedSource }
+                            ?: "Choose Ask Bellatrix in the editor for a curated local explanation.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text("Curated guidance only—not compiler or LSP diagnostics.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        lessonInstructions = {
+            if (lesson == null) {
+                Text("Open a lesson from Academy to see its instructions beside the editor.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(lesson.chapter.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                    Text(lesson.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(lesson.concept, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(lesson.explanation, style = MaterialTheme.typography.bodyMedium)
+                    Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(lesson.exercise, style = MaterialTheme.typography.bodyMedium)
+                    Text("Hint: ${lesson.hint}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        lessonCoding = editorContent,
+        shortcutToolbar = {
+            RUST_EDITOR_SHORTCUTS.forEach { snippet ->
+                OutlinedButton(onClick = {
+                    val updated = insertRustSnippet(editorValue, snippet)
+                    editorValue = updated
+                    onEditorChange(updated.text)
+                }) {
+                    Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -666,8 +837,11 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                val source = runCatching { LocalProjectStore.readMain(context, project) }.getOrDefault("")
-                                onOpenProject(project, source)
+                                runCatching { LocalProjectStore.readMain(context, project) }
+                                    .onSuccess { source -> onOpenProject(project, source) }
+                                    .onFailure { error ->
+                                        status = error.message ?: "Could not read ${project.name}/src/main.rs."
+                                    }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()

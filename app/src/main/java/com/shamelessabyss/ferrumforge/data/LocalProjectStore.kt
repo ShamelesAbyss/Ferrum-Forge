@@ -9,7 +9,10 @@ import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.PriorityQueue
 import java.util.UUID
+
+data class ProjectFileListing(val paths: List<String>, val truncated: Boolean)
 
 object LocalProjectStore {
     private const val PROJECTS_DIR = "projects"
@@ -60,9 +63,44 @@ object LocalProjectStore {
         dao.listAll().map { LocalProject(it.name, it.folder, it.modifiedAtMillis, it.isFavorite) }
     }
 
+    suspend fun listProjectFiles(context: Context, projectFolder: String): ProjectFileListing = withContext(Dispatchers.IO) {
+        val root = safeProjectRoot(context, projectFolder)
+        val ordering = compareBy<String> {
+            when (it) {
+                "Cargo.toml" -> 0
+                "src/main.rs" -> 1
+                else -> 2
+            }
+        }.thenBy { it }
+        val retained = PriorityQueue<String>(300, ordering.reversed())
+        var totalFiles = 0
+        root.walkTopDown()
+            .onEnter { directory ->
+                directory == root || (!Files.isSymbolicLink(directory.toPath()) &&
+                    directory.canonicalPath.startsWith(root.path + File.separator))
+            }
+            .filter { file -> file.isFile && !Files.isSymbolicLink(file.toPath()) }
+            .map { file -> root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/') }
+            .forEach { path ->
+                totalFiles += 1
+                if (retained.size < 300) {
+                    retained.add(path)
+                } else if (ordering.compare(path, retained.peek()) < 0) {
+                    retained.remove()
+                    retained.add(path)
+                }
+            }
+        ProjectFileListing(paths = retained.sortedWith(ordering), truncated = totalFiles > 300)
+    }
+
     suspend fun readMain(context: Context, project: LocalProject): String = withContext(Dispatchers.IO) {
         val root = safeProjectRoot(context, project.folder)
-        File(root, "src/main.rs").takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty()
+        val sourceFile = File(root, "src/main.rs").canonicalFile
+        require(sourceFile.path.startsWith(root.path + File.separator)) {
+            "Project source resolves outside app-private storage."
+        }
+        require(sourceFile.isFile) { "Project is missing src/main.rs." }
+        sourceFile.readText(Charsets.UTF_8)
     }
 
     suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) = withContext(Dispatchers.IO) {

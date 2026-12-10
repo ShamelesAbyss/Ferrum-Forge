@@ -1,0 +1,542 @@
+package com.shamelessabyss.ferrumforge.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Divider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** The two primary workspace destinations shared by compact and expanded layouts. */
+enum class WorkspaceSection(val title: String, val marker: String) {
+    EDITOR("Editor", "E"),
+    LESSON("Lesson", "L")
+}
+
+/**
+ * Adaptive, slot-based shell for the editor workspace.
+ *
+ * The shell owns navigation and panel presentation only. It does not compile code, run a
+ * terminal, or manufacture terminal output; callers provide the actual content in each slot.
+ * On compact screens the editor remains the primary surface, with collapsible auxiliary panels.
+ * Expanded screens keep the project tree and Bellatrix alongside the central work area.
+ */
+@Composable
+fun AdaptiveWorkspace(
+    editor: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    projectTree: @Composable () -> Unit = {},
+    terminal: @Composable () -> Unit = {},
+    bellatrix: @Composable () -> Unit = {},
+    lessonInstructions: @Composable () -> Unit = {},
+    lessonCoding: @Composable () -> Unit = {},
+    shortcutToolbar: @Composable () -> Unit = {},
+    compactBottomNavigation: Boolean = true
+) {
+    var selectedSectionName by rememberSaveable { mutableStateOf(WorkspaceSection.EDITOR.name) }
+    var terminalVisible by rememberSaveable { mutableStateOf(false) }
+    var bellatrixVisible by rememberSaveable { mutableStateOf(false) }
+    var terminalHeightFraction by rememberSaveable { mutableFloatStateOf(0.28f) }
+    val selectedSection = WorkspaceSection.entries.firstOrNull { it.name == selectedSectionName }
+        ?: WorkspaceSection.EDITOR
+
+    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val isExpanded = maxWidth >= 760.dp
+        val rootHeight = maxHeight
+        val projectTreeWidth = (maxWidth * 0.18f).coerceIn(164.dp, 240.dp)
+        val bellatrixWidth = (maxWidth * 0.22f).coerceIn(196.dp, 280.dp)
+        val density = LocalDensity.current
+        val heightPx = with(density) { rootHeight.toPx().coerceAtLeast(1f) }
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (!isExpanded && compactBottomNavigation) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        WorkspaceSection.entries.forEach { section ->
+                            NavigationBarItem(
+                                selected = selectedSection == section,
+                                onClick = { selectedSectionName = section.name },
+                                icon = {
+                                    Text(
+                                        section.marker,
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "${section.title} workspace section"
+                                        },
+                                        color = if (selectedSection == section) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                },
+                                label = { Text(section.title) }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { scaffoldPadding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(scaffoldPadding)
+            ) {
+                WorkspaceHeader(
+                    expanded = isExpanded,
+                    compactBottomNavigation = compactBottomNavigation,
+                    selectedSection = selectedSection,
+                    onSelectSection = { selectedSectionName = it.name }
+                )
+                if (isExpanded) {
+                    ExpandedWorkspaceBody(
+                        selectedSection = selectedSection,
+                        projectTreeWidth = projectTreeWidth,
+                        bellatrixWidth = bellatrixWidth,
+                        projectTree = projectTree,
+                        editor = editor,
+                        terminal = terminal,
+                        bellatrix = bellatrix,
+                        lessonInstructions = lessonInstructions,
+                        lessonCoding = lessonCoding,
+                        shortcutToolbar = shortcutToolbar,
+                        terminalVisible = terminalVisible,
+                        onToggleTerminal = { terminalVisible = !terminalVisible },
+                        bellatrixVisible = bellatrixVisible,
+                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
+                        terminalHeight = (rootHeight * terminalHeightFraction)
+                            .coerceAtMost(rootHeight * 0.48f)
+                            .coerceAtLeast(72.dp),
+                        onTerminalDrag = { deltaY ->
+                            terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
+                                .coerceIn(0.14f, 0.52f)
+                        },
+                        onAdjustTerminalHeight = { amount ->
+                            terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
+                        }
+                    )
+                } else {
+                    CompactWorkspaceBody(
+                        selectedSection = selectedSection,
+                        editor = editor,
+                        terminal = terminal,
+                        bellatrix = bellatrix,
+                        lessonInstructions = lessonInstructions,
+                        lessonCoding = lessonCoding,
+                        shortcutToolbar = shortcutToolbar,
+                        terminalVisible = terminalVisible,
+                        onToggleTerminal = { terminalVisible = !terminalVisible },
+                        bellatrixVisible = bellatrixVisible,
+                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
+                        terminalHeight = (rootHeight * terminalHeightFraction)
+                            .coerceAtMost(rootHeight * 0.25f)
+                            .coerceAtLeast(64.dp),
+                        onTerminalDrag = { deltaY ->
+                            terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
+                                .coerceIn(0.14f, 0.52f)
+                        },
+                        onAdjustTerminalHeight = { amount ->
+                            terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceHeader(
+    expanded: Boolean,
+    compactBottomNavigation: Boolean,
+    selectedSection: WorkspaceSection,
+    onSelectSection: (WorkspaceSection) -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                "FERRUM FORGE",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                "Workspace",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (expanded || !compactBottomNavigation) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkspaceSection.entries.forEach { section ->
+                    FilterChip(
+                        selected = selectedSection == section,
+                        onClick = { onSelectSection(section) },
+                        label = { Text(section.title) }
+                    )
+                }
+            }
+        } else {
+            Text(
+                selectedSection.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.secondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedWorkspaceBody(
+    selectedSection: WorkspaceSection,
+    projectTreeWidth: Dp,
+    bellatrixWidth: Dp,
+    projectTree: @Composable () -> Unit,
+    editor: @Composable () -> Unit,
+    terminal: @Composable () -> Unit,
+    bellatrix: @Composable () -> Unit,
+    lessonInstructions: @Composable () -> Unit,
+    lessonCoding: @Composable () -> Unit,
+    shortcutToolbar: @Composable () -> Unit,
+    terminalVisible: Boolean,
+    onToggleTerminal: () -> Unit,
+    bellatrixVisible: Boolean,
+    onToggleBellatrix: () -> Unit,
+    terminalHeight: Dp,
+    onTerminalDrag: (Float) -> Unit,
+    onAdjustTerminalHeight: (Float) -> Unit
+) {
+    Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkspacePane(
+            title = "PROJECT TREE",
+            modifier = Modifier.width(projectTreeWidth).fillMaxHeight(),
+            contentDescription = "Persistent project tree panel"
+        ) { projectTree() }
+        Divider(Modifier.width(1.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            if (selectedSection == WorkspaceSection.EDITOR) {
+                ShortcutToolbar(shortcutToolbar)
+                Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+            } else {
+                LessonSplit(instructions = lessonInstructions, coding = lessonCoding, modifier = Modifier.weight(1f))
+            }
+            if (terminalVisible) {
+                TerminalPanel(
+                    terminal = terminal,
+                    expanded = true,
+                    onToggle = onToggleTerminal,
+                    panelHeight = terminalHeight,
+                    onDrag = onTerminalDrag,
+                    onAdjustHeight = onAdjustTerminalHeight
+                )
+            } else {
+                CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
+            }
+        }
+        WorkspacePane(
+            title = "BELLATRIX",
+            modifier = Modifier.width(bellatrixWidth).fillMaxHeight(),
+            contentDescription = "Bellatrix assistant panel",
+            expanded = bellatrixVisible,
+            onToggle = onToggleBellatrix
+        ) {
+            if (bellatrixVisible) bellatrix()
+        }
+    }
+}
+
+@Composable
+private fun CompactWorkspaceBody(
+    selectedSection: WorkspaceSection,
+    editor: @Composable () -> Unit,
+    terminal: @Composable () -> Unit,
+    bellatrix: @Composable () -> Unit,
+    lessonInstructions: @Composable () -> Unit,
+    lessonCoding: @Composable () -> Unit,
+    shortcutToolbar: @Composable () -> Unit,
+    terminalVisible: Boolean,
+    onToggleTerminal: () -> Unit,
+    bellatrixVisible: Boolean,
+    onToggleBellatrix: () -> Unit,
+    terminalHeight: Dp,
+    onTerminalDrag: (Float) -> Unit,
+    onAdjustTerminalHeight: (Float) -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        if (selectedSection == WorkspaceSection.EDITOR) {
+            ShortcutToolbar(shortcutToolbar)
+            Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+            if (terminalVisible) {
+                TerminalPanel(
+                    terminal = terminal,
+                    expanded = false,
+                    onToggle = onToggleTerminal,
+                    panelHeight = terminalHeight,
+                    onDrag = onTerminalDrag,
+                    onAdjustHeight = onAdjustTerminalHeight
+                )
+            } else {
+                CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
+            }
+            CompactBellatrixPanel(
+                bellatrix = bellatrix,
+                expanded = bellatrixVisible,
+                onToggle = onToggleBellatrix
+            )
+        } else {
+            LessonCompact(instructions = lessonInstructions, coding = lessonCoding)
+        }
+    }
+}
+
+@Composable
+private fun WorkspacePane(
+    title: String,
+    modifier: Modifier = Modifier,
+    contentDescription: String,
+    expanded: Boolean = true,
+    onToggle: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        PanelHeading(title = title, expanded = expanded, onToggle = onToggle)
+        if (expanded) {
+            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.weight(1f).fillMaxWidth().padding(10.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun TerminalPanel(
+    terminal: @Composable () -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    panelHeight: Dp,
+    onDrag: (Float) -> Unit,
+    onAdjustHeight: (Float) -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(panelHeight.coerceAtMost(360.dp))
+            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        TerminalResizeHandle(onDrag = onDrag, onAdjustHeight = onAdjustHeight)
+        PanelHeading("TERMINAL", expanded, onToggle)
+        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(10.dp)) { terminal() }
+    }
+}
+
+@Composable
+private fun TerminalResizeHandle(onDrag: (Float) -> Unit, onAdjustHeight: (Float) -> Unit) {
+    val actions = listOf(
+        CustomAccessibilityAction("Increase terminal panel height") {
+            onAdjustHeight(0.04f)
+            true
+        },
+        CustomAccessibilityAction("Decrease terminal panel height") {
+            onAdjustHeight(-0.04f)
+            true
+        }
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.y)
+                }
+            }
+            .semantics {
+                contentDescription = "Drag to adjust terminal panel height"
+                customActions = actions
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(width = 40.dp, height = 4.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.outline)
+        )
+    }
+}
+
+@Composable
+private fun CompactBellatrixPanel(
+    bellatrix: @Composable () -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = if (expanded) 160.dp else 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        PanelHeading("BELLATRIX", expanded, onToggle)
+        if (expanded) {
+            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(10.dp)) { bellatrix() }
+        }
+    }
+}
+
+@Composable
+private fun CollapsedPanelButton(title: String, description: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Text(
+            text = "+  $title",
+            modifier = Modifier
+                .semantics { contentDescription = description }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PanelHeading(title: String, expanded: Boolean, onToggle: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(start = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+        if (onToggle != null) {
+            TextButton(
+                onClick = onToggle,
+                modifier = Modifier.semantics {
+                    contentDescription = if (expanded) "Collapse $title panel" else "Expand $title panel"
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(if (expanded) "Hide" else "Show")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutToolbar(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Text(
+            "KEYBOARD SHORTCUTS",
+            modifier = Modifier.padding(start = 4.dp, bottom = 5.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .semantics { contentDescription = "Horizontal keyboard shortcut toolbar" },
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LessonSplit(
+    instructions: @Composable () -> Unit,
+    coding: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkspacePane(
+            title = "LESSON",
+            modifier = Modifier.weight(0.43f).fillMaxHeight(),
+            contentDescription = "Lesson instruction content slot"
+        ) { instructions() }
+        Divider(Modifier.width(1.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
+        WorkspacePane(
+            title = "CODING",
+            modifier = Modifier.weight(0.57f).fillMaxHeight(),
+            contentDescription = "Lesson coding content slot"
+        ) { coding() }
+    }
+}
+
+@Composable
+private fun LessonCompact(
+    instructions: @Composable () -> Unit,
+    coding: @Composable () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkspacePane(
+            title = "LESSON INSTRUCTIONS",
+            modifier = Modifier.weight(0.42f).fillMaxWidth(),
+            contentDescription = "Lesson instruction content slot"
+        ) { instructions() }
+        WorkspacePane(
+            title = "CODING",
+            modifier = Modifier.weight(0.58f).fillMaxWidth(),
+            contentDescription = "Lesson coding content slot"
+        ) { coding() }
+    }
+}
