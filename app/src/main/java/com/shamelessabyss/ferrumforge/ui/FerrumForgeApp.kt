@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,10 +72,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -107,15 +115,18 @@ import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.editor.selectedRustText
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STARTER_SOURCE = "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
 private const val BELLATRIX_SELECTION_LIMIT = 2_000
-private suspend fun persistEditorSource(context: Context, projectFolder: String?, source: String) {
+private const val MAX_RENDERED_EDITOR_LINE_NUMBERS = 5_000
+private suspend fun persistEditorSource(context: Context, projectFolder: String?, projectFile: String, source: String) {
     if (projectFolder == null) LocalProjectStore.saveDraft(context, source)
-    else LocalProjectStore.saveProjectMain(context, projectFolder, source)
+    else LocalProjectStore.saveProjectText(context, projectFolder, projectFile, source)
 }
 
 private val RUST_EDITOR_SHORTCUTS = listOf(
@@ -150,8 +161,11 @@ fun FerrumForgeApp(context: Context) {
 private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme: () -> Unit) {
     var route by rememberSaveable { mutableStateOf(ForgeRoute.ACADEMY.name) }
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var diagnosticJumpLine by rememberSaveable { mutableIntStateOf(0) }
     var editorText by rememberSaveable { mutableStateOf(STARTER_SOURCE) }
     var activeProjectFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeProjectFile by rememberSaveable { mutableStateOf("main.rs") }
+    var projectFileSwitching by remember { mutableStateOf(false) }
     val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
@@ -174,15 +188,85 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
             }
         }
     }
-    LaunchedEffect(editorText, activeProjectFolder, draftLoaded) {
+    LaunchedEffect(editorText, activeProjectFolder, activeProjectFile, draftLoaded) {
         if (!draftLoaded) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
         saveMessage = runCatching {
-            persistEditorSource(context, activeProjectFolder, editorText)
+            persistEditorSource(context, activeProjectFolder, activeProjectFile, editorText)
         }.fold(
-            { if (activeProjectFolder == null) "Draft saved in app-private storage" else "Cargo src/main.rs saved in app-private storage" },
+            { if (activeProjectFolder == null) "Draft saved in app-private storage" else "$activeProjectFile saved in app-private storage" },
             { "Save failed — copy your code before leaving" }
         )
+    }
+    fun openProjectTarget(folder: String?, file: String, source: String) {
+        if (projectFileSwitching) {
+            saveMessage = "A file is still opening; try again in a moment."
+            return
+        }
+        if (!draftLoaded) {
+            saveMessage = "Source is still loading; try again in a moment."
+            return
+        }
+        val previousFolder = activeProjectFolder
+        val previousPath = activeProjectFile
+        val previousText = editorText
+        projectFileSwitching = true
+        scope.launch {
+            try {
+                val previousSave = runCatching {
+                    persistEditorSource(context, previousFolder, previousPath, previousText)
+                }
+                if (previousSave.isFailure) {
+                    saveMessage = "Could not save the current source; it remains open."
+                    return@launch
+                }
+                saveMessage = "Previous source saved locally"
+                activeProjectFolder = folder
+                activeProjectFile = file
+                editorText = source
+                route = ForgeRoute.FORGE.name
+            } finally {
+                projectFileSwitching = false
+            }
+        }
+    }
+    fun openProjectFile(path: String) {
+        val folder = activeProjectFolder ?: return
+        if (projectFileSwitching) return
+        if (path == activeProjectFile) {
+            route = ForgeRoute.FORGE.name
+            return
+        }
+        if (!draftLoaded) {
+            saveMessage = "Source is still loading; try again in a moment."
+            return
+        }
+        val previousPath = activeProjectFile
+        val previousText = editorText
+        projectFileSwitching = true
+        scope.launch {
+            try {
+                val saved = runCatching { persistEditorSource(context, folder, previousPath, previousText) }
+                if (saved.isFailure) {
+                    saveMessage = "Could not save $previousPath; it remains open."
+                    return@launch
+                }
+                val loaded = runCatching {
+                    withContext(Dispatchers.IO) { LocalProjectStore.readProjectText(context, folder, path) }
+                }
+                loaded.fold(
+                    { source ->
+                        activeProjectFile = path
+                        editorText = source
+                        saveMessage = "$path opened from app-private storage"
+                        route = ForgeRoute.FORGE.name
+                    },
+                    { error -> saveMessage = error.message ?: "Could not open $path." }
+                )
+            } finally {
+                projectFileSwitching = false
+            }
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -253,58 +337,38 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                             onSelectLesson = { lessonId = it.id },
                             onBack = { lessonId = null },
                             onComplete = { id -> scope.launch { ProgressStore.markLessonComplete(context, id) } },
-                            onOpenInForge = { source ->
-                            scope.launch {
-                                    if (!draftLoaded) {
-                                        saveMessage = "Draft is still loading; try again in a moment."
-                                        return@launch
-                                    }
-                                    val previousSave = runCatching {
-                                        persistEditorSource(context, activeProjectFolder, editorText)
-                                    }
-                                    if (previousSave.isFailure) {
-                                        saveMessage = "Could not save the current source; it remains open."
-                                        return@launch
-                                    }
-                                    saveMessage = "Previous source saved locally"
-                                    activeProjectFolder = null
-                                    editorText = source
-                                    route = ForgeRoute.FORGE.name
-                                }
-                            }
+                            onOpenInForge = { source -> openProjectTarget(null, "main.rs", source) }
                         )
                         ForgeRoute.FORGE -> ForgePage(
                             context = context,
                             editorText = editorText,
                             projectFolder = activeProjectFolder,
+                            projectFile = activeProjectFile,
+                            isFileSwitching = projectFileSwitching,
+                            pendingDiagnosticLine = diagnosticJumpLine,
+                            onDiagnosticNavigationComplete = { diagnosticJumpLine = 0 },
                             saveMessage = saveMessage,
                             isDraftReady = draftLoaded,
                             lesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
-                            onEditorChange = { editorText = it }
+                            onEditorChange = { editorText = it },
+                            onOpenProjectFile = ::openProjectFile
                         )
                         ForgeRoute.PROJECTS -> ProjectsPage(
                             context = context,
                             onOpenProject = { project, source ->
-                            scope.launch {
-                                    if (!draftLoaded) {
-                                        saveMessage = "Draft is still loading; try again in a moment."
-                                        return@launch
-                                    }
-                                    val previousSave = runCatching {
-                                        persistEditorSource(context, activeProjectFolder, editorText)
-                                    }
-                                    if (previousSave.isFailure) {
-                                        saveMessage = "Could not save the current source; it remains open."
-                                        return@launch
-                                    }
-                                    saveMessage = "Previous source saved locally"
-                                    activeProjectFolder = project.folder
-                                    editorText = source
-                                    route = ForgeRoute.FORGE.name
-                                }
+                                openProjectTarget(project.folder, "src/main.rs", source)
                             }
                         )
-                        ForgeRoute.TERMINAL -> TerminalPage(context, activeProjectFolder, editorText)
+                        ForgeRoute.TERMINAL -> TerminalPage(
+                            context,
+                            activeProjectFolder,
+                            activeProjectFile,
+                            editorText,
+                            onNavigateToLine = { line ->
+                                diagnosticJumpLine = line
+                                route = ForgeRoute.FORGE.name
+                            }
+                        )
                         ForgeRoute.LIBRARY -> LibraryPage(context)
                         ForgeRoute.BELLATRIX -> BellatrixPage()
                     }
@@ -359,7 +423,7 @@ private fun AcademyPage(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("${completedIds.size}", "completed", Modifier.weight(1f))
                 MetricCard("${LessonCatalog.lessons.size}", "lessons", Modifier.weight(1f))
-                MetricCard("0", "compiler runs", Modifier.weight(1f))
+                MetricCard("opt-in", "compiler backend", Modifier.weight(1f))
             }
         }
         LessonCatalog.lessons.groupBy { it.chapter }.forEach { (chapter, lessons) ->
@@ -371,7 +435,7 @@ private fun AcademyPage(
             }
         }
         item {
-            Text("${LessonCatalog.lessons.size} authored lessons across ten stages. Examples are instructional; this build does not compile or run Rust code.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            Text("${LessonCatalog.lessons.size} authored lessons across ten stages. Examples are instructional; optional compile/run uses your configured self-hosted compiler and requires confirmation for every source transfer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
         }
     }
 }
@@ -404,7 +468,7 @@ private fun LessonDetail(
             CodeBlock(lesson.example)
             Text("Expected behavior", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium)
-            Text("The example is instructional text; this build does not execute it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("The example is instructional and is not run automatically. Open it in Forge to use the optional self-hosted compile/run panel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (lesson.id == "ownership-intro") {
             OwnershipDemo(owner = owner, onMove = { owner = if (owner == "first") "second" else "first" })
@@ -497,24 +561,46 @@ private fun ForgePage(
     context: Context,
     editorText: String,
     projectFolder: String?,
+    projectFile: String,
+    isFileSwitching: Boolean,
+    pendingDiagnosticLine: Int,
+    onDiagnosticNavigationComplete: () -> Unit,
     saveMessage: String,
     isDraftReady: Boolean,
     lesson: RustLesson?,
-    onEditorChange: (String) -> Unit
+    onEditorChange: (String) -> Unit,
+    onOpenProjectFile: (String) -> Unit
 ) {
-    var editorValue by rememberSaveable(projectFolder, stateSaver = TextFieldValue.Saver) {
+    val fileTabsSaver = remember {
+        listSaver<List<String>, String>(save = { it }, restore = { it })
+    }
+    var openProjectFiles by rememberSaveable(projectFolder, stateSaver = fileTabsSaver) {
+        mutableStateOf(listOf(projectFile))
+    }
+    var filesRefresh by remember(projectFolder) { mutableIntStateOf(0) }
+    var editorValue by rememberSaveable(projectFolder, projectFile, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(editorText))
     }
     var searchVisible by rememberSaveable(projectFolder) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(projectFolder) { mutableStateOf("") }
+    var replacementText by rememberSaveable(projectFolder) { mutableStateOf("") }
+    var editorFontSize by rememberSaveable(projectFolder) { mutableIntStateOf(14) }
+    var shortcutSaveStatus by rememberSaveable(projectFolder) { mutableStateOf("") }
     var selectionExplanationSource by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     var selectionExplanationText by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
+    val searchFocusRequester = remember(projectFolder) { FocusRequester() }
+    val editorFocusRequester = remember(projectFolder, projectFile) { FocusRequester() }
+    val undoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
+    val redoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
+    val editorScope = rememberCoroutineScope()
     val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
     val selectionLength = (editorValue.selection.max - editorValue.selection.min).coerceAtLeast(0)
     val searchMatches = remember(editorValue.text, searchQuery) { findRustSearchMatches(editorValue.text, searchQuery) }
     val activeSearchIndex = searchMatches.indexOfFirst {
         it.start == editorValue.selection.start && it.end == editorValue.selection.end
     }
+    val editorLineCount = editorValue.text.lineSequence().count()
+    val renderedLineCount = editorLineCount.coerceAtMost(MAX_RENDERED_EDITOR_LINE_NUMBERS)
     val colorScheme = MaterialTheme.colorScheme
     val syntaxTransformation = remember(colorScheme) {
         RustSyntaxVisualTransformation(
@@ -529,7 +615,53 @@ private fun ForgePage(
         )
     }
     LaunchedEffect(editorText) {
-        if (editorValue.text != editorText) editorValue = TextFieldValue(editorText)
+        if (editorValue.text != editorText) {
+            editorValue = TextFieldValue(editorText)
+            undoStack.clear()
+            redoStack.clear()
+        }
+    }
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) searchFocusRequester.requestFocus()
+    }
+    fun applyEditorValue(updated: TextFieldValue) {
+        if (isFileSwitching) return
+        if (updated.text != editorValue.text) {
+            undoStack.add(editorValue)
+            if (undoStack.size > 100) undoStack.removeAt(0)
+            redoStack.clear()
+        }
+        editorValue = updated
+        onEditorChange(updated.text)
+    }
+    fun undoEditorChange() {
+        if (isFileSwitching || undoStack.isEmpty()) return
+        redoStack.add(editorValue)
+        val previous = undoStack.removeAt(undoStack.lastIndex)
+        editorValue = previous
+        onEditorChange(previous.text)
+    }
+    fun redoEditorChange() {
+        if (isFileSwitching || redoStack.isEmpty()) return
+        undoStack.add(editorValue)
+        val next = redoStack.removeAt(redoStack.lastIndex)
+        editorValue = next
+        onEditorChange(next.text)
+    }
+    fun replaceCurrentMatch() {
+        if (searchQuery.isEmpty()) return
+        val match = searchMatches.firstOrNull {
+            it.start == editorValue.selection.min && it.end == editorValue.selection.max
+        } ?: nextRustSearchMatch(searchMatches, editorValue.selection.min, editorValue.selection.max, true)
+            ?: return
+        val updatedText = editorValue.text.replaceRange(match.start, match.end, replacementText)
+        val cursor = match.start + replacementText.length
+        applyEditorValue(TextFieldValue(updatedText, TextRange(cursor)))
+    }
+    fun replaceAllMatches() {
+        if (searchQuery.isEmpty()) return
+        val updatedText = editorValue.text.replace(searchQuery, replacementText, ignoreCase = true)
+        if (updatedText != editorValue.text) applyEditorValue(TextFieldValue(updatedText))
     }
     fun selectSearchMatch(forward: Boolean) {
         val match = nextRustSearchMatch(
@@ -540,11 +672,54 @@ private fun ForgePage(
         ) ?: return
         editorValue = editorValue.copy(selection = TextRange(match.start, match.end), composition = null)
     }
+    fun navigateToDiagnosticLine(lineNumber: Int) {
+        val lines = editorValue.text.split('\n')
+        val targetLine = (lineNumber - 1).coerceIn(0, lines.lastIndex)
+        val offset = lines.take(targetLine).sumOf { it.length + 1 }.coerceIn(0, editorValue.text.length)
+        editorValue = editorValue.copy(selection = TextRange(offset), composition = null)
+        editorFocusRequester.requestFocus()
+    }
+    LaunchedEffect(pendingDiagnosticLine, projectFolder, projectFile) {
+        if (pendingDiagnosticLine > 0) {
+            navigateToDiagnosticLine(pendingDiagnosticLine)
+            onDiagnosticNavigationComplete()
+        }
+    }
     var projectFiles by remember(projectFolder) { mutableStateOf(ProjectFileListing(emptyList(), false)) }
-    LaunchedEffect(projectFolder) {
+    LaunchedEffect(projectFolder, filesRefresh) {
         projectFiles = if (projectFolder == null) ProjectFileListing(listOf("main.rs"), false)
         else runCatching { LocalProjectStore.listProjectFiles(context, projectFolder) }
             .getOrDefault(ProjectFileListing(emptyList(), false))
+    }
+    LaunchedEffect(projectFile) {
+        if (projectFile !in openProjectFiles) openProjectFiles = (openProjectFiles + projectFile).takeLast(12)
+    }
+    fun requestOpenFile(path: String) {
+        if (isFileSwitching) return
+        openProjectFiles = (openProjectFiles.filterNot { it == path } + path).takeLast(12)
+        onOpenProjectFile(path)
+    }
+    fun requestCloseTab(path: String) {
+        if (isFileSwitching || openProjectFiles.size <= 1) return
+        val remaining = openProjectFiles.filterNot { it == path }
+        openProjectFiles = remaining.ifEmpty { listOf(if (projectFolder == null) "main.rs" else "src/main.rs") }
+        if (path == projectFile) requestOpenFile(openProjectFiles.last())
+    }
+    fun requestCreateFile(path: String) {
+        if (isFileSwitching) return
+        val folder = projectFolder ?: return
+        editorScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { LocalProjectStore.createProjectFile(context, folder, path) }
+            }.fold(
+                {
+                    filesRefresh++
+                    requestOpenFile(path)
+                    shortcutSaveStatus = "$path created in app-private storage."
+                },
+                { error -> shortcutSaveStatus = error.message ?: "Could not create $path." }
+            )
+        }
     }
     val editorContent: @Composable () -> Unit = {
         Column(
@@ -552,25 +727,48 @@ private fun ForgePage(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
         HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        ProjectFileTabs(
+            projectFolder = projectFolder,
+            availableFiles = projectFiles.paths,
+            openFiles = openProjectFiles,
+            activeFile = projectFile,
+            onOpenFile = ::requestOpenFile,
+            onCloseTab = ::requestCloseTab,
+            onCreateFile = ::requestCreateFile,
+            isBusy = isFileSwitching
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("main.rs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(projectFile.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (projectFolder != null) {
+                    Text(projectFile, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                }
                 Text(saveMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = { searchVisible = !searchVisible }) { Text(if (searchVisible) "Close find" else "Find") }
+            TextButton(onClick = { searchVisible = !searchVisible }) { Text(if (searchVisible) "Close search" else "Find / replace") }
+            TextButton(onClick = { editorFontSize = (editorFontSize - 1).coerceAtLeast(11) }, enabled = editorFontSize > 11) { Text("A−") }
+            TextButton(onClick = { editorFontSize = (editorFontSize + 1).coerceAtMost(24) }, enabled = editorFontSize < 24) { Text("A+") }
+            Text("${editorFontSize}sp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
-                Text(if (projectFolder == null) "Single-file editor · autosave · app-private draft" else "Cargo project source · autosave · app-private storage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (projectFolder == null) "Single-file draft · autosave · app-private storage" else "Project file · autosave · app-private storage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (searchVisible) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
                         singleLine = true,
                         label = { Text("Find in source") }
+                    )
+                    OutlinedTextField(
+                        value = replacementText,
+                        onValueChange = { replacementText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Replace with") }
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val matchStatus = when {
@@ -583,23 +781,67 @@ private fun ForgePage(
                         TextButton(onClick = { selectSearchMatch(forward = false) }, enabled = searchMatches.isNotEmpty()) { Text("Previous") }
                         TextButton(onClick = { selectSearchMatch(forward = true) }, enabled = searchMatches.isNotEmpty()) { Text("Next") }
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { replaceCurrentMatch() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace") }
+                        TextButton(onClick = { replaceAllMatches() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace all") }
+                    }
                 }
                 Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = editorValue,
-                    onValueChange = { incoming ->
-                        val updated = applyRustEditorInput(editorValue, incoming)
-                        editorValue = updated
-                        onEditorChange(updated.text)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 15,
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface),
-                    visualTransformation = syntaxTransformation,
-                    readOnly = !isDraftReady,
-                    label = { Text(if (isDraftReady) "Write Rust source" else "Loading saved source") }
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Column(
+                        Modifier.padding(top = 8.dp, end = 8.dp).semantics { contentDescription = "Rust editor line numbers" },
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        repeat(maxOf(15, renderedLineCount)) { line ->
+                            Text(
+                                (line + 1).toString(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = (editorFontSize - 2).sp,
+                                lineHeight = (editorFontSize + 7).sp
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editorValue,
+                        onValueChange = { incoming -> if (!isFileSwitching) applyEditorValue(applyRustEditorInput(editorValue, incoming)) },
+                        modifier = Modifier.weight(1f).focusRequester(editorFocusRequester).onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
+                            if (isFileSwitching) return@onPreviewKeyEvent false
+                            when {
+                                event.key == Key.F -> { searchVisible = true; true }
+                                event.key == Key.S -> {
+                                    editorScope.launch {
+                                        shortcutSaveStatus = runCatching { persistEditorSource(context, projectFolder, projectFile, editorValue.text) }
+                                            .fold({ "Saved immediately to app-private storage." }, { "Save failed; copy your code before leaving." })
+                                    }
+                                    true
+                                }
+                                event.key == Key.Z && event.isShiftPressed -> { redoEditorChange(); true }
+                                event.key == Key.Z -> { undoEditorChange(); true }
+                                event.key == Key.Y -> { redoEditorChange(); true }
+                                else -> false
+                            }
+                        },
+                        minLines = 15,
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = editorFontSize.sp, lineHeight = (editorFontSize + 7).sp, color = MaterialTheme.colorScheme.onSurface),
+                        visualTransformation = syntaxTransformation,
+                        readOnly = !isDraftReady || isFileSwitching,
+                        label = { Text(if (isDraftReady) "Write Rust source" else "Loading saved source") }
+                    )
+                }
+                if (editorLineCount > MAX_RENDERED_EDITOR_LINE_NUMBERS) {
+                    Text("Line-number gutter is capped at $MAX_RENDERED_EDITOR_LINE_NUMBERS lines for responsiveness.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { undoEditorChange() }, enabled = undoStack.isNotEmpty()) { Text("Undo") }
+                    TextButton(onClick = { redoEditorChange() }, enabled = redoStack.isNotEmpty()) { Text("Redo") }
+                    Text("Ctrl+S save · Ctrl+F find · Ctrl+Z undo · Ctrl+Shift+Z redo", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (shortcutSaveStatus.isNotEmpty()) {
+                    Text(shortcutSaveStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
                 if (selectedSource != null) {
                     OutlinedButton(
                         onClick = {
@@ -621,13 +863,13 @@ private fun ForgePage(
                 } else if (selectionLength > BELLATRIX_SELECTION_LIMIT) {
                     Text("Select no more than 2,000 characters for an offline Bellatrix hint.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Colors are lexical hints only. This editor has no compiler diagnostics yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Colors are lexical hints only. Real rustc diagnostics appear in the self-hosted compile panel after you approve a run.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         ForgeCard {
-            Text("Compiler status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("The local WASI runtime is being integrated, but the offline rustc/Cargo toolchain bundle is not yet packaged. Rust Compile and Run remain unavailable; no console output is simulated.", style = MaterialTheme.typography.bodyMedium)
-            Text("Your code is stored locally and is not sent to a service.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text("Compilation boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Rust compilation is optional and self-hosted. Open the terminal panel to configure your own HTTPS compiler and compile/run a single dependency-free file. Nothing is sent until you approve each run.", style = MaterialTheme.typography.bodyMedium)
+                    Text("The returned WASI program runs locally in the bounded WAMR runtime. Only the selected file is compiled; Cargo dependencies and module-aware multi-file builds are not supported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         }
     }
     }
@@ -650,13 +892,16 @@ private fun ForgePage(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                projectFiles.paths.forEach { path ->
-                    Text(
-                        text = if (path == "src/main.rs" || (projectFolder == null && path == "main.rs")) "●  $path" else "  $path",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (path == "src/main.rs" || (projectFolder == null && path == "main.rs")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                projectFiles.paths.filter(::isEditorTextFile).forEach { path ->
+                    TextButton(onClick = { requestOpenFile(path) }, enabled = !isFileSwitching) {
+                        Text(
+                            text = if (path == projectFile) "●  $path" else "  $path",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (path == projectFile) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (projectFiles.truncated) {
                     Text("Showing the first 300 paths; this project tree is truncated.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -667,10 +912,12 @@ private fun ForgePage(
             }
         },
         terminal = {
-            ForgeCard {
-                Text("Local run panel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text("The WASM runtime bridge is in progress. The offline rustc/Cargo compiler is not yet packaged, so this panel does not execute Rust or fabricate output.", style = MaterialTheme.typography.bodySmall)
-            }
+            SelfHostedCompilerPanel(
+                context = context,
+                source = editorValue.text,
+                activeFile = projectFile,
+                onNavigateToLine = ::navigateToDiagnosticLine
+            )
         },
         bellatrix = {
             Column(
@@ -711,12 +958,11 @@ private fun ForgePage(
         },
         lessonCoding = editorContent,
         shortcutToolbar = {
-            RUST_EDITOR_SHORTCUTS.forEach { snippet ->
-                OutlinedButton(onClick = {
-                    val updated = insertRustSnippet(editorValue, snippet)
-                    editorValue = updated
-                    onEditorChange(updated.text)
-                }) {
+                RUST_EDITOR_SHORTCUTS.forEach { snippet ->
+                    OutlinedButton(onClick = {
+                        val updated = insertRustSnippet(editorValue, snippet)
+                        applyEditorValue(updated)
+                    }, enabled = !isFileSwitching) {
                     Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
                 }
             }
@@ -940,7 +1186,13 @@ private fun resolveShellPath(base: String, input: String): String? {
 }
 
 @Composable
-private fun TerminalPage(context: Context, projectFolder: String?, editorText: String) {
+private fun TerminalPage(
+    context: Context,
+    projectFolder: String?,
+    activeProjectFile: String,
+    editorText: String,
+    onNavigateToLine: (Int) -> Unit
+) {
     val stringListSaver = remember {
         listSaver<List<String>, String>(save = { it }, restore = { it })
     }
@@ -951,7 +1203,8 @@ private fun TerminalPage(context: Context, projectFolder: String?, editorText: S
     var output by rememberSaveable(stateSaver = stringListSaver) {
         mutableStateOf(listOf("Ferrum Forge local shell. Type help for supported commands."))
     }
-    var commandBusy by rememberSaveable { mutableStateOf(false) }
+    var commandBusy by remember { mutableStateOf(false) }
+    var activeCommandJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val outputScroll = rememberScrollState()
 
@@ -976,15 +1229,15 @@ private fun TerminalPage(context: Context, projectFolder: String?, editorText: S
         }
 
         commandBusy = true
-        scope.launch {
+        activeCommandJob = scope.launch {
             val result = try {
                 when (name) {
                     "help" -> if (tokens.size == 1) {
-                        "Supported: help, clear, pwd, ls, cd, cat, history, status. Commands operate only on the app-private workspace. Rust/Cargo compilation commands are disabled because no compiler backend is installed."
+                        "Supported: help, clear, pwd, ls, cd, cat, history, status. Commands read app-private files only. Use the optional self-hosted compile/run panel for one Rust source file; each source transfer requires confirmation. Cargo commands are unsupported."
                     } else "Usage: help"
                     "pwd" -> if (tokens.size == 1) "/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}" else "Usage: pwd"
                     "status" -> if (tokens.size == 1) {
-                        "Local workspace shell ready. Rust compiler unavailable; no source has been compiled or executed."
+                        "Local workspace shell ready. Rust compile/run is available only through the optional self-hosted panel after explicit per-run confirmation. Cargo and external dependencies are unsupported."
                     } else "Usage: status"
                     "history" -> if (tokens.size == 1) commandHistory.mapIndexed { index, command -> "${index + 1}  $command" }.joinToString("\n").ifEmpty { "Command history is empty." } else "Usage: history"
                     "ls" -> if (tokens.size <= 2) {
@@ -1022,24 +1275,36 @@ private fun TerminalPage(context: Context, projectFolder: String?, editorText: S
                         val target = resolveShellPath(workingDirectory, tokens[1])
                             ?: return@launch finishShellCommand(sourceLine, "! Path would leave the workspace.")
                         val text = when {
-                            projectFolder == null && target == "main.rs" -> editorText
-                            projectFolder != null && target == "src/main.rs" -> editorText
+                            target == activeProjectFile -> editorText
                             projectFolder != null -> LocalProjectStore.readProjectText(context, projectFolder, target)
                             else -> error("No such workspace file: $target")
                         }
                         if (text.length > 64 * 1024) text.take(64 * 1024) + "\n[output truncated at 64 KiB]" else text.ifEmpty { "(empty file)" }
                     } else "Usage: cat <file>"
-                    "cargo", "rustc" -> "! Rust compiler/Cargo backend unavailable; no command was executed."
+                    "cargo", "rustc" -> "! Cargo/rustc shell commands are unsupported. Use the self-hosted compile/run panel; it sends only the confirmed open file and runs the result locally."
                     else -> "! Unsupported command. Type help for supported commands."
                 }
+            } catch (cancelled: CancellationException) {
+                finishShellCommand(sourceLine, "^C (command cancelled)")
+                activeCommandJob = null
+                return@launch
             } catch (error: Exception) {
                 "! ${error.message ?: "Command failed."}"
             }
             finishShellCommand(sourceLine, result)
+            activeCommandJob = null
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(16.dp).onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.C && commandBusy) {
+                activeCommandJob?.cancel()
+                true
+            } else false
+        },
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("FORGE SHELL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
@@ -1047,6 +1312,12 @@ private fun TerminalPage(context: Context, projectFolder: String?, editorText: S
             }
             Text(if (projectFolder == null) "Draft" else projectFolder.substringAfterLast('/'), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SelfHostedCompilerPanel(
+            context = context,
+            source = editorText,
+            activeFile = activeProjectFile,
+            onNavigateToLine = onNavigateToLine
+        )
         Card(Modifier.weight(1f).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxSize().verticalScroll(outputScroll).padding(12.dp)) {
                 output.forEach { line ->
@@ -1095,14 +1366,33 @@ private fun TerminalPage(context: Context, projectFolder: String?, editorText: S
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submitCommand() })
             )
-            Button(onClick = { submitCommand() }, enabled = !commandBusy && commandInput.isNotBlank()) { Text("Run") }
+            if (commandBusy) {
+                OutlinedButton(onClick = { activeCommandJob?.cancel() }) { Text("Cancel") }
+            } else {
+                Button(onClick = { submitCommand() }, enabled = commandInput.isNotBlank()) { Text("Run") }
+            }
         }
-        Text("App-private file reads only. No shell subprocess, Rust compilation, or program execution is enabled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Shell commands read app-private files only and do not launch subprocesses. The separate compiler panel requires per-run source-sharing consent.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun LibraryPage(context: Context) {
+    var selectedLicense by rememberSaveable { mutableStateOf<String?>(null) }
+    val licenseDocuments = listOf(
+        "FERRUM-FORGE-MIT-LICENSE.txt" to "Ferrum Forge MIT License",
+        "Apache-2.0.txt" to "AndroidX Window 1.4.0 Apache-2.0",
+        "WAMR-LICENSE.txt" to "WAMR Apache-2.0 and LLVM exceptions",
+        "WAMR-SSP-NUXI-BSD-2-CLAUSE.txt" to "WASI Nuxi BSD-2-Clause",
+        "WAMR-SSP-CC0-1.0.txt" to "WASI include CC0-1.0"
+    )
+    val selectedLicenseText = remember(selectedLicense) {
+        selectedLicense?.let { filename ->
+            runCatching {
+                context.assets.open("third_party_licenses/$filename").bufferedReader().use { it.readText() }
+            }.getOrElse { "Could not load this bundled notice: ${it.message ?: "unknown error"}" }
+        }
+    }
     val articles = listOf(
         KnowledgeArticle("Rust Book", "The official book for learning Rust, linked for online reading.", "https://doc.rust-lang.org/book/"),
         KnowledgeArticle("Rust by Example", "Runnable examples that introduce Rust language features.", "https://doc.rust-lang.org/rust-by-example/"),
@@ -1126,7 +1416,39 @@ private fun LibraryPage(context: Context) {
                 }
             }
         }
+        item {
+            ForgeCard {
+                Text("Open-source notices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Read Ferrum Forge's MIT license and the bundled WAMR, WASI, and AndroidX Window license texts offline. The complete Android dependency inventory is still being prepared.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { selectedLicense = "THIRD_PARTY_NOTICES.md" }) {
+                    Text("View third-party notices")
+                }
+            }
+        }
         item { Text("The links require connectivity. This app does not download or mirror third-party books.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    if (selectedLicense != null) {
+        AlertDialog(
+            onDismissRequest = { selectedLicense = null },
+            title = { Text(if (selectedLicense == "THIRD_PARTY_NOTICES.md") "Third-party notices" else selectedLicense!!.removeSuffix(".txt")) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selectedLicense == "THIRD_PARTY_NOTICES.md") {
+                        Text(selectedLicenseText.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        licenseDocuments.forEach { (filename, label) ->
+                            TextButton(onClick = { selectedLicense = filename }) { Text("View $label") }
+                        }
+                    } else {
+                        TextButton(onClick = { selectedLicense = "THIRD_PARTY_NOTICES.md" }) { Text("← Back to notice index") }
+                        Text(selectedLicenseText.orEmpty(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedLicense = null }) { Text("Close") } }
+        )
     }
 }
 

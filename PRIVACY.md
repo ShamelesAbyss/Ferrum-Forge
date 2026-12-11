@@ -1,18 +1,20 @@
 # Privacy Notice
 
-## Current source build
+## Local data by default
 
-Ferrum Forge has no account system, analytics, advertising SDK, model endpoint, or remote compilation service. Its Android manifest does not request Internet access. Draft source, locally created Cargo files, and lesson progress are stored in app-private storage. Android backup is disabled in this build. Uninstalling the app removes its private files under normal Android behavior.
+Ferrum Forge has no account system, analytics, advertising SDK, embedded service credentials, or generative-AI endpoint. Draft source, locally created Cargo project files, and learning progress are stored in app-private storage. Android backup is disabled. Uninstalling the app removes its private files under normal Android behavior.
 
-The Library screen contains official Rust documentation links. If you tap one, Android opens the selected URL in another application; that website then applies its own privacy policy. Ferrum Forge does not fetch those pages in the background.
+The app requests Android's `INTERNET` permission for the optional compiler connection described below. No compiler server is preconfigured, and saving a server URL or token does not make a network request. The Library screen's Rust reference links are opened in another application only when tapped; Ferrum Forge does not fetch those pages in the background.
 
-## Features not present
+## Optional self-hosted Rust compiler
 
-This build does not compile or execute user code. It does not upload source code. Optional AI and remote compilation integrations are not implemented.
+Rust compilation is optional and requires the learner to configure a server they control. The server URL and bearer token are not included with Ferrum Forge. The token is encrypted with Android Keystore-backed AES-GCM on the device.
 
-## Future changes
+Before every compile/run, Ferrum Forge displays a separate confirmation showing the active source file, its UTF-8 byte size, and the configured server host. The complete open file and selected Rust edition are sent to that configured server only after the learner chooses **Send source & compile**. Selecting **Keep source local**, dismissing the dialog, or merely saving settings sends no source. A server operator can read submitted source, so the learner should use only a trusted server and avoid transmitting confidential code.
 
-If remote builds, telemetry, model integrations, synchronization, or downloads are introduced, this notice must be revised before release. The app must identify what leaves the device, where it goes, why it is processed, how long it is retained, and how the user can opt out. Source upload must never happen implicitly.
+The included backend implementation writes the submitted source to a private temporary directory for `rustc`, removes that directory after the request, and does not log request bodies. A different server operated by the learner may follow different retention and logging practices; the learner is responsible for reviewing that service's policy. The service compiles one dependency-free Rust source file to WASI bytecode and does not execute the learner's program. Ferrum Forge receives the bytecode and runs it locally in its WAMR runtime. The app does not modify the source as part of compile/run.
+
+Release builds require HTTPS for compiler endpoints. Debug builds permit HTTP only to loopback hosts for emulator testing. The app disables cleartext traffic in production.
 
 ## Contact
 

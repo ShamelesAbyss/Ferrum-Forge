@@ -1,17 +1,22 @@
 package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.shamelessabyss.ferrumforge.data.MemorialDedication
+import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
 import android.content.pm.ActivityInfo
 import kotlinx.coroutines.runBlocking
@@ -44,7 +49,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun shellRunsLocalHelpAndDoesNotPretendRustCompilationWorks() {
+    fun shellRunsLocalHelpAndRejectsCargoCommands() {
         composeRule.onNodeWithText("Shell").performClick()
         composeRule.onNodeWithText("Enter command").performTextInput("help")
         composeRule.onNodeWithText("Run").performClick()
@@ -57,8 +62,66 @@ class MainActivityUiTest {
 
         composeRule.onNodeWithText("Enter command").performTextInput("cargo check")
         composeRule.onNodeWithText("Run").performClick()
-        composeRule.onNodeWithText("Rust compiler/Cargo backend unavailable; no command was executed.", substring = true)
+        composeRule.onNodeWithText("Cargo/rustc shell commands are unsupported.", substring = true)
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun shellHistoryAndOutputSurviveActivityRecreation() {
+        composeRule.onNodeWithText("Shell").performClick()
+        composeRule.onNodeWithText("Enter command").performTextInput("help")
+        composeRule.onNodeWithText("Run").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Supported: help, clear, pwd", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Supported: help, clear, pwd", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Enter command").performTextInput("history")
+        composeRule.onNodeWithText("Run").performClick()
+        composeRule.onNodeWithText("1  help", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryShowsBundledOriginalAndWamrLicenseTextsOffline() {
+        composeRule.onNodeWithText("Library").performClick()
+        composeRule.onNodeWithText("View third-party notices").performScrollTo().performClick()
+        composeRule.onNodeWithText("View Ferrum Forge MIT License").performScrollTo().performClick()
+        composeRule.onNodeWithText("MIT License", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("← Back to notice index").performClick()
+        composeRule.onNodeWithText("View WAMR Apache-2.0 and LLVM exceptions").performScrollTo().performClick()
+        composeRule.onNodeWithText("Apache License", substring = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun compilerSettingsRequireRiskAcknowledgementAndRunConsent() = runBlocking {
+        CompilerBackendSettingsStore.clear(composeRule.activity)
+        try {
+            composeRule.onNodeWithText("Shell").performClick()
+            composeRule.onNodeWithText("Settings").performClick()
+            composeRule.onNodeWithText("Server origin, e.g. https://compiler.example")
+                .performTextInput("https://compiler.invalid")
+            composeRule.onNodeWithText("Bearer token (at least 32 characters)")
+                .performTextInput("ferrum-test-token-value-that-is-long-enough-2026")
+            composeRule.onNodeWithText("Save securely").assertIsNotEnabled()
+
+            composeRule.onNodeWithContentDescription("Acknowledge compiler source-sharing risk").performClick()
+            composeRule.onNodeWithText("Save securely").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Settings saved.", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Compile & run").performClick()
+            composeRule.onNodeWithText("Send this source to your compiler?").assertIsDisplayed()
+            composeRule.onNodeWithText("Keep source local").performClick()
+            composeRule.onNodeWithText("Settings saved.", substring = true).assertIsDisplayed()
+        } finally {
+            CompilerBackendSettingsStore.clear(composeRule.activity)
+        }
     }
 
     @Test
@@ -80,6 +143,45 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun projectEditorCreatesAndSwitchesBetweenIndependentlySavedFiles() = runBlocking {
+        val project = LocalProjectStore.createProject(
+            composeRule.activity,
+            "multi-file-ui-${System.currentTimeMillis()}"
+        ).getOrThrow()
+        val addedSource = "pub fn answer() -> u8 { 42 }\n"
+        val addedFile = File(project, "src/notes.rs")
+        try {
+            composeRule.onNodeWithText("Projects").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Open src/main.rs in Forge")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
+            composeRule.onNodeWithText("New file").performScrollTo().performClick()
+            composeRule.onNodeWithText("Relative file path").performTextInput("src/notes.rs")
+            composeRule.onNodeWithText("Create").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                addedFile.isFile && composeRule.onAllNodesWithContentDescription("Open tab src/notes.rs")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            composeRule.onNodeWithText("Write Rust source").performScrollTo().performTextReplacement(addedSource)
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                addedFile.isFile && addedFile.readText() == addedSource
+            }
+
+            composeRule.onNodeWithContentDescription("Open tab src/main.rs").performClick()
+            composeRule.onNodeWithText("Hello from ${project.name}!", substring = true)
+                .performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Open tab src/notes.rs").performClick()
+            composeRule.onNodeWithText(addedSource, substring = true).performScrollTo().assertIsDisplayed()
+            assertEquals(addedSource, addedFile.readText())
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
     fun editorBufferSurvivesRotationBetweenCompactAndExpandedWorkspace() {
         val source = "fn main() { println!(\"rotation-buffer-preserved\"); }"
         composeRule.onNodeWithText("Forge").performClick()
@@ -95,6 +197,9 @@ class MainActivityUiTest {
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             composeRule.waitForIdle()
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+            composeRule.activityRule.scenario.recreate()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
         } finally {
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -102,7 +207,7 @@ class MainActivityUiTest {
 
     @Test
     fun lessonDemoStateSurvivesNavigationAwayAndBack() {
-        composeRule.onNodeWithText("Your first Rust program").performScrollTo().performClick()
+        composeRule.onNodeWithText("The ownership idea").performScrollTo().performClick()
         composeRule.onNodeWithText("Move value to second").performScrollTo().performClick()
         composeRule.onNodeWithText("String ownership currently belongs to second.")
             .performScrollTo().assertIsDisplayed()
@@ -131,6 +236,43 @@ class MainActivityUiTest {
 
         composeRule.onNodeWithText("// retained-caret\n$source", substring = true)
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun editorSupportsLineNumbersReplaceUndoFontAndExternalKeyboardShortcuts() {
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        editor.performScrollTo().performTextReplacement("fn main() {\n    println!(\"alpha\");\n}\n")
+        composeRule.onNodeWithContentDescription("Rust editor line numbers").assertIsDisplayed()
+
+        editor.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.F)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.onNodeWithText("Find in source").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Find in source").performTextInput("alpha")
+        composeRule.onNodeWithText("Replace with").performTextInput("beta")
+        composeRule.onNodeWithText("Replace all").performScrollTo().performClick()
+        composeRule.onNodeWithText("println!(\"beta\");", substring = true).performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Write Rust source").performScrollTo().performClick()
+        composeRule.onNodeWithText("Write Rust source").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Z)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.onNodeWithText("println!(\"alpha\");", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Write Rust source").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.Z)
+            keyUp(Key.ShiftLeft)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.onNodeWithText("println!(\"beta\");", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("A+").performClick()
+        composeRule.onNodeWithText("15sp").assertIsDisplayed()
     }
 
     @Test

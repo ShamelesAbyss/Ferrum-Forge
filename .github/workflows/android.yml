@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/rust-backend-prototype]
   pull_request:
   workflow_dispatch:
 
@@ -29,6 +29,18 @@ jobs:
       - name: Check generated lesson catalog
         run: python3 tools/generate_lesson_catalog.py --check
 
+      - name: Install pinned Rust WASI toolchain
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --target wasm32-wasip1
+          rustup component add clippy rustfmt --toolchain 1.97.1
+          echo "FERRUM_RUSTC_PATH=$(rustup which rustc --toolchain 1.97.1)" >> "$GITHUB_ENV"
+
+      - name: Verify compiler backend formatting, tests, and strict lint
+        run: |
+          cargo +1.97.1 fmt --manifest-path compiler-backend/Cargo.toml --all -- --check
+          cargo +1.97.1 test --manifest-path compiler-backend/Cargo.toml --locked --no-fail-fast
+          cargo +1.97.1 clippy --manifest-path compiler-backend/Cargo.toml --all-targets --locked -- -D warnings
+
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -49,6 +61,55 @@ jobs:
       - name: Run unit tests, lint, and assemble debug and release variants
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
 
+      - name: Verify release APK native ABIs and debuggability
+        run: |
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          python3 - "$apk" <<'PY'
+          import struct
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+          expected = {
+              "lib/arm64-v8a/libferrum_wasi.so": 183,
+              "lib/x86_64/libferrum_wasi.so": 62,
+          }
+          with zipfile.ZipFile(apk) as archive:
+              for path, expected_machine in expected.items():
+                  try:
+                      header = archive.read(path)[:20]
+                  except KeyError as error:
+                      raise SystemExit(f"Release APK is missing {path}") from error
+                  if len(header) < 20 or header[:4] != bytes((0x7F,)) + b"ELF" or header[4] != 2 or header[5] != 1:
+                      raise SystemExit(f"{path} is not a 64-bit little-endian ELF shared object")
+                  machine = struct.unpack_from("<H", header, 18)[0]
+                  if machine != expected_machine:
+                      raise SystemExit(f"{path} has ELF machine {machine}, expected {expected_machine}")
+          print(f"Verified arm64-v8a and x86_64 ELF machine types in {apk}")
+          PY
+          if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -q '^application-debuggable'; then
+            echo 'Release APK is marked debuggable.' >&2
+            exit 1
+          fi
+
+      - name: Capture resolved release runtime dependency graph
+        run: |
+          mkdir -p app/build/reports
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath --console=plain \
+            > app/build/reports/release-runtime-dependencies.txt
+
+      - name: Check bundled notice index is synchronized
+        run: cmp THIRD_PARTY_NOTICES.md app/src/main/assets/third_party_licenses/THIRD_PARTY_NOTICES.md
+
+      - name: Upload release runtime dependency graph
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-runtime-dependency-graph
+          path: app/build/reports/release-runtime-dependencies.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload generated Room schemas
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -62,6 +123,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      FERRUM_TEST_TOKEN: ${{ format('ferrum-ci-{0}-{1}-local-only-token', github.run_id, github.run_attempt) }}
     steps:
       - name: Assert x86-64 runner architecture
         run: |
@@ -94,7 +157,25 @@ jobs:
       - name: Install pinned Rust WASI target and build execution fixtures
         run: |
           rustup toolchain install 1.97.1 --profile minimal --target wasm32-wasip1
+          echo "FERRUM_RUSTC_PATH=$(rustup which rustc --toolchain 1.97.1)" >> "$GITHUB_ENV"
           ./tools/build_wasi_smoke_fixtures.sh
+          cargo +1.97.1 build --release --manifest-path compiler-backend/Cargo.toml --locked
+
+      - name: Start isolated local Rust compiler service
+        run: |
+          mkdir -p app/build/validation-logcat
+          nohup env FERRUM_COMPILER_TOKEN="$FERRUM_TEST_TOKEN" FERRUM_BIND=127.0.0.1:8787 \
+            compiler-backend/target/release/ferrum-compiler-backend \
+            > app/build/validation-logcat/compiler-backend.log 2>&1 </dev/null &
+          echo "$!" > app/build/validation-logcat/compiler-backend.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8787/v1/health \
+              > app/build/validation-logcat/compiler-health.json; then
+              break
+            fi
+            sleep 1
+          done
+          test -s app/build/validation-logcat/compiler-health.json
 
       - name: Enable KVM for the emulator
         run: |
@@ -112,12 +193,20 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           disable-animations: true
           script: |
-            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+            mkdir -p app/build/validation-logcat app/build/validation-screenshots
+            adb logcat -c
+            trap 'adb logcat -b all -d -v threadtime > app/build/validation-logcat/api36-x86_64-logcat.txt || true' EXIT
+            adb reverse tcp:8787 tcp:8787
+            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.ferrumBackendUrl=http://localhost:8787 \
+              -Pandroid.testInstrumentationRunnerArguments.ferrumBackendToken="$FERRUM_TEST_TOKEN"
+            mkdir -p app/build/validation-screenshots/instrumented
+            adb pull /sdcard/Android/data/com.shamelessabyss.ferrumforge/files/validation-screenshots/. \
+              app/build/validation-screenshots/instrumented/
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am force-stop com.shamelessabyss.ferrumforge
             adb shell am start -n com.shamelessabyss.ferrumforge/.MainActivity
             sleep 5
-            mkdir -p app/build/validation-screenshots
             adb exec-out screencap -p > app/build/validation-screenshots/academy-api36-pixel7.png
 
       - name: Upload instrumentation test reports
@@ -128,5 +217,6 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/
             app/build/validation-screenshots/
+            app/build/validation-logcat/
           if-no-files-found: warn
           retention-days: 14

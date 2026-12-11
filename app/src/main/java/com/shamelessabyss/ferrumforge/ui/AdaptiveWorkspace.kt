@@ -1,5 +1,8 @@
 package com.shamelessabyss.ferrumforge.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -33,12 +36,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +52,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
+import kotlinx.coroutines.flow.collect
 
 /** The two primary workspace destinations shared by compact and expanded layouts. */
 enum class WorkspaceSection(val title: String, val marker: String) {
@@ -77,16 +87,48 @@ fun AdaptiveWorkspace(
     var terminalVisible by rememberSaveable { mutableStateOf(false) }
     var bellatrixVisible by rememberSaveable { mutableStateOf(false) }
     var terminalHeightFraction by rememberSaveable { mutableFloatStateOf(0.28f) }
+    var projectTreeFraction by rememberSaveable { mutableFloatStateOf(0.18f) }
+    var bellatrixFraction by rememberSaveable { mutableFloatStateOf(0.22f) }
+    var lessonInstructionsFraction by rememberSaveable { mutableFloatStateOf(0.43f) }
     val selectedSection = WorkspaceSection.entries.firstOrNull { it.name == selectedSectionName }
         ?: WorkspaceSection.EDITOR
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val windowLayoutInfo by produceState<WindowLayoutInfo?>(initialValue = null, activity) {
+        if (activity != null) {
+            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { value = it }
+        }
+    }
+    val separatingFold = windowLayoutInfo?.displayFeatures
+        ?.filterIsInstance<FoldingFeature>()
+        ?.firstOrNull { it.isSeparating }
 
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val isExpanded = maxWidth >= 760.dp
+        val verticalFold = separatingFold?.orientation == FoldingFeature.Orientation.VERTICAL
+        val horizontalFold = separatingFold?.orientation == FoldingFeature.Orientation.HORIZONTAL
+        val isExpanded = maxWidth >= 760.dp || (verticalFold && maxWidth >= 640.dp)
+        val horizontalFoldLayout = horizontalFold && maxWidth >= 560.dp
         val rootHeight = maxHeight
-        val projectTreeWidth = (maxWidth * 0.18f).coerceIn(164.dp, 240.dp)
-        val bellatrixWidth = (maxWidth * 0.22f).coerceIn(196.dp, 280.dp)
+        val projectTreeWidth = (maxWidth * projectTreeFraction).coerceIn(144.dp, 280.dp)
         val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
         val heightPx = with(density) { rootHeight.toPx().coerceAtLeast(1f) }
+        val hingeGutter = if (separatingFold != null) {
+            with(density) {
+                (if (horizontalFold) separatingFold.bounds.height() else separatingFold.bounds.width())
+                    .toDp()
+                    .coerceAtLeast(16.dp)
+            }
+        } else 0.dp
+        val bellatrixWidth = if (verticalFold && separatingFold != null) {
+            (maxWidth - with(density) { separatingFold.bounds.right.toDp() } - 18.dp).coerceAtLeast(196.dp)
+        } else {
+            (maxWidth * bellatrixFraction).coerceIn(160.dp, 320.dp)
+        }
+        val horizontalTopFraction = if (horizontalFold && separatingFold != null) {
+            val foldTop = with(density) { separatingFold.bounds.top.toDp().value }
+            ((foldTop - 56f) / (rootHeight.value - 56f).coerceAtLeast(1f)).coerceIn(0.36f, 0.64f)
+        } else 0.58f
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -127,7 +169,24 @@ fun AdaptiveWorkspace(
                     selectedSection = selectedSection,
                     onSelectSection = { selectedSectionName = it.name }
                 )
-                if (isExpanded) {
+                if (horizontalFoldLayout) {
+                    HorizontalFoldWorkspaceBody(
+                        selectedSection = selectedSection,
+                        hingeGutter = hingeGutter,
+                        topPaneFraction = horizontalTopFraction,
+                        projectTree = projectTree,
+                        editor = editor,
+                        terminal = terminal,
+                        bellatrix = bellatrix,
+                        lessonInstructions = lessonInstructions,
+                        lessonCoding = lessonCoding,
+                        shortcutToolbar = shortcutToolbar,
+                        terminalVisible = terminalVisible,
+                        onToggleTerminal = { terminalVisible = !terminalVisible },
+                        bellatrixVisible = bellatrixVisible,
+                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible }
+                    )
+                } else if (isExpanded) {
                     ExpandedWorkspaceBody(
                         selectedSection = selectedSection,
                         projectTreeWidth = projectTreeWidth,
@@ -143,15 +202,27 @@ fun AdaptiveWorkspace(
                         onToggleTerminal = { terminalVisible = !terminalVisible },
                         bellatrixVisible = bellatrixVisible,
                         onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
+                        hingeGutter = if (verticalFold) hingeGutter else 0.dp,
                         terminalHeight = (rootHeight * terminalHeightFraction)
                             .coerceAtMost(rootHeight * 0.48f)
                             .coerceAtLeast(72.dp),
+                        workspaceWidthPx = widthPx,
                         onTerminalDrag = { deltaY ->
                             terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
                                 .coerceIn(0.14f, 0.52f)
                         },
                         onAdjustTerminalHeight = { amount ->
                             terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
+                        },
+                        onProjectTreeResize = { deltaX ->
+                            projectTreeFraction = (projectTreeFraction + deltaX).coerceIn(0.14f, 0.30f)
+                        },
+                        onBellatrixResize = { deltaX ->
+                            bellatrixFraction = (bellatrixFraction - deltaX).coerceIn(0.18f, 0.35f)
+                        },
+                        lessonInstructionsFraction = lessonInstructionsFraction,
+                        onLessonResize = { deltaX ->
+                            lessonInstructionsFraction = (lessonInstructionsFraction + deltaX).coerceIn(0.30f, 0.70f)
                         }
                     )
                 } else {
@@ -248,9 +319,15 @@ private fun ExpandedWorkspaceBody(
     onToggleTerminal: () -> Unit,
     bellatrixVisible: Boolean,
     onToggleBellatrix: () -> Unit,
+    hingeGutter: Dp,
     terminalHeight: Dp,
+    workspaceWidthPx: Float,
     onTerminalDrag: (Float) -> Unit,
-    onAdjustTerminalHeight: (Float) -> Unit
+    onAdjustTerminalHeight: (Float) -> Unit,
+    onProjectTreeResize: (Float) -> Unit,
+    onBellatrixResize: (Float) -> Unit,
+    lessonInstructionsFraction: Float,
+    onLessonResize: (Float) -> Unit
 ) {
     Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WorkspacePane(
@@ -258,13 +335,25 @@ private fun ExpandedWorkspaceBody(
             modifier = Modifier.width(projectTreeWidth).fillMaxHeight(),
             contentDescription = "Persistent project tree panel"
         ) { projectTree() }
-        Divider(Modifier.width(1.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
+        VerticalPaneResizeHandle(
+            description = "Adjust project tree width",
+            workspaceWidthPx = workspaceWidthPx,
+            onDrag = onProjectTreeResize,
+            onAdjust = onProjectTreeResize
+        )
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (selectedSection == WorkspaceSection.EDITOR) {
                 ShortcutToolbar(shortcutToolbar)
                 Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
             } else {
-                LessonSplit(instructions = lessonInstructions, coding = lessonCoding, modifier = Modifier.weight(1f))
+                LessonSplit(
+                    instructions = lessonInstructions,
+                    coding = lessonCoding,
+                    hingeGutter = hingeGutter,
+                    instructionFraction = lessonInstructionsFraction,
+                    onResize = onLessonResize,
+                    modifier = Modifier.weight(1f)
+                )
             }
             if (terminalVisible) {
                 TerminalPanel(
@@ -278,6 +367,16 @@ private fun ExpandedWorkspaceBody(
             } else {
                 CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
             }
+        }
+        if (hingeGutter > 0.dp) {
+            Spacer(Modifier.width(hingeGutter))
+        } else {
+            VerticalPaneResizeHandle(
+                description = "Adjust Bellatrix panel width",
+                workspaceWidthPx = workspaceWidthPx,
+                onDrag = onBellatrixResize,
+                onAdjust = { delta -> onBellatrixResize(-delta) }
+            )
         }
         WorkspacePane(
             title = "BELLATRIX",
@@ -396,7 +495,7 @@ private fun TerminalResizeHandle(onDrag: (Float) -> Unit, onAdjustHeight: (Float
     Box(
         Modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(48.dp)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -414,6 +513,50 @@ private fun TerminalResizeHandle(onDrag: (Float) -> Unit, onAdjustHeight: (Float
                 .size(width = 40.dp, height = 4.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(MaterialTheme.colorScheme.outline)
+        )
+    }
+}
+
+@Composable
+private fun VerticalPaneResizeHandle(
+    description: String,
+    workspaceWidthPx: Float,
+    onDrag: (Float) -> Unit,
+    onAdjust: (Float) -> Unit
+) {
+    val actions = listOf(
+        CustomAccessibilityAction("Increase adjacent pane width") {
+            onAdjust(0.02f)
+            true
+        },
+        CustomAccessibilityAction("Decrease adjacent pane width") {
+            onAdjust(-0.02f)
+            true
+        }
+    )
+    Box(
+        Modifier
+            .width(48.dp)
+            .fillMaxHeight()
+            .pointerInput(workspaceWidthPx) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x / workspaceWidthPx.coerceAtLeast(1f))
+                }
+            }
+            .semantics {
+                contentDescription = description
+                customActions = actions
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .padding(vertical = 18.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.outlineVariant)
         )
     }
 }
@@ -440,10 +583,15 @@ private fun CompactBellatrixPanel(
 }
 
 @Composable
-private fun CollapsedPanelButton(title: String, description: String, onClick: () -> Unit) {
+private fun CollapsedPanelButton(
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(10.dp)
     ) {
@@ -505,20 +653,35 @@ private fun ShortcutToolbar(content: @Composable () -> Unit) {
 private fun LessonSplit(
     instructions: @Composable () -> Unit,
     coding: @Composable () -> Unit,
+    hingeGutter: Dp = 0.dp,
+    instructionFraction: Float = 0.43f,
+    onResize: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WorkspacePane(
-            title = "LESSON",
-            modifier = Modifier.weight(0.43f).fillMaxHeight(),
-            contentDescription = "Lesson instruction content slot"
-        ) { instructions() }
-        Divider(Modifier.width(1.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
-        WorkspacePane(
-            title = "CODING",
-            modifier = Modifier.weight(0.57f).fillMaxHeight(),
-            contentDescription = "Lesson coding content slot"
-        ) { coding() }
+    val paneGap = if (hingeGutter > 0.dp) hingeGutter else 0.dp
+    val lessonWeight = if (hingeGutter > 0.dp) 0.5f else instructionFraction
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val localWidthPx = with(LocalDensity.current) { maxWidth.toPx().coerceAtLeast(1f) }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(paneGap)) {
+            WorkspacePane(
+                title = "LESSON",
+                modifier = Modifier.weight(lessonWeight).fillMaxHeight(),
+                contentDescription = "Lesson instruction content slot"
+            ) { instructions() }
+            if (hingeGutter == 0.dp) {
+                VerticalPaneResizeHandle(
+                    description = "Adjust lesson and coding pane proportions",
+                    workspaceWidthPx = localWidthPx,
+                    onDrag = onResize,
+                    onAdjust = onResize
+                )
+            }
+            WorkspacePane(
+                title = "CODING",
+                modifier = Modifier.weight(if (hingeGutter > 0.dp) 0.5f else 1f - instructionFraction).fillMaxHeight(),
+                contentDescription = "Lesson coding content slot"
+            ) { coding() }
+        }
     }
 }
 
@@ -539,4 +702,78 @@ private fun LessonCompact(
             contentDescription = "Lesson coding content slot"
         ) { coding() }
     }
+}
+
+@Composable
+private fun HorizontalFoldWorkspaceBody(
+    selectedSection: WorkspaceSection,
+    hingeGutter: Dp,
+    topPaneFraction: Float,
+    projectTree: @Composable () -> Unit,
+    editor: @Composable () -> Unit,
+    terminal: @Composable () -> Unit,
+    bellatrix: @Composable () -> Unit,
+    lessonInstructions: @Composable () -> Unit,
+    lessonCoding: @Composable () -> Unit,
+    shortcutToolbar: @Composable () -> Unit,
+    terminalVisible: Boolean,
+    onToggleTerminal: () -> Unit,
+    bellatrixVisible: Boolean,
+    onToggleBellatrix: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(hingeGutter)) {
+        if (selectedSection == WorkspaceSection.LESSON) {
+            WorkspacePane(
+                title = "LESSON",
+                modifier = Modifier.weight(topPaneFraction).fillMaxWidth(),
+                contentDescription = "Lesson instruction content slot"
+            ) { lessonInstructions() }
+            WorkspacePane(
+                title = "CODING",
+                modifier = Modifier.weight(1f - topPaneFraction).fillMaxWidth(),
+                contentDescription = "Lesson coding content slot"
+            ) { lessonCoding() }
+        } else {
+            Row(Modifier.weight(topPaneFraction).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkspacePane(
+                    title = "PROJECT TREE",
+                    modifier = Modifier.weight(0.28f).fillMaxHeight(),
+                    contentDescription = "Persistent project tree panel"
+                ) { projectTree() }
+                Column(Modifier.weight(0.72f).fillMaxHeight()) {
+                    ShortcutToolbar(shortcutToolbar)
+                    Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+                }
+            }
+            Row(Modifier.weight(1f - topPaneFraction).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (terminalVisible) {
+                    WorkspacePane(
+                        title = "TERMINAL",
+                        modifier = Modifier.weight(0.6f).fillMaxHeight(),
+                        contentDescription = "Terminal panel"
+                    ) { terminal() }
+                } else {
+                    CollapsedPanelButton(
+                        "Terminal",
+                        "Show terminal panel",
+                        onToggleTerminal,
+                        modifier = Modifier.weight(0.6f)
+                    )
+                }
+                WorkspacePane(
+                    title = "BELLATRIX",
+                    modifier = Modifier.weight(0.4f).fillMaxHeight(),
+                    contentDescription = "Bellatrix assistant panel",
+                    expanded = bellatrixVisible,
+                    onToggle = onToggleBellatrix
+                ) { if (bellatrixVisible) bellatrix() }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

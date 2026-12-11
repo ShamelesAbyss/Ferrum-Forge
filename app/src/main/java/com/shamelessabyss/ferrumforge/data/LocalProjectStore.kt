@@ -7,8 +7,12 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.StandardCopyOption
+import java.util.Locale
 import java.util.PriorityQueue
 import java.util.UUID
 
@@ -18,6 +22,12 @@ object LocalProjectStore {
     private const val PROJECTS_DIR = "projects"
     private const val DRAFTS_DIR = "drafts"
     private const val IMPORTS_DIR = ".project-imports"
+    private const val MAX_PROJECT_FILE_PATH_LENGTH = 512
+    private const val MAX_PROJECT_FILE_BYTES = 256L * 1024L
+    private val allowedProjectFileExtensions = setOf(
+        "rs", "toml", "md", "txt", "json", "yaml", "yml", "xml", "csv", "sh", "html", "css", "js", "ts"
+    )
+    private val protectedNewProjectPaths = setOf("Cargo.toml", "src/main.rs", "README.md")
     private val importLock = Any()
 
     suspend fun createProject(context: Context, requestedName: String): Result<File> = withContext(Dispatchers.IO) {
@@ -126,6 +136,52 @@ object LocalProjectStore {
         file.readText(Charsets.UTF_8)
     }
 
+    /** Creates a new text/source file inside a project without replacing an existing file. */
+    suspend fun createProjectFile(
+        context: Context,
+        projectFolder: String,
+        relativePath: String,
+        content: String = ""
+    ): File = withContext(Dispatchers.IO) {
+        val root = safeProjectRoot(context, projectFolder)
+        val normalized = validateEditableProjectPath(relativePath)
+        require(normalized !in protectedNewProjectPaths) {
+            "Required project files cannot be created through the new-file operation."
+        }
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() <= MAX_PROJECT_FILE_BYTES) { "Project file exceeds the 256 KiB edit limit." }
+
+        val file = resolveEditableProjectFile(root, normalized, createParents = true)
+        require(!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Project file already exists: $normalized" }
+        try {
+            Files.newOutputStream(
+                file.toPath(),
+                StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE
+            ).use { it.write(bytes) }
+        } catch (_: FileAlreadyExistsException) {
+            throw IllegalArgumentException("Project file already exists: $normalized")
+        }
+        file.canonicalFile
+    }
+
+    /** Saves a bounded UTF-8 text/source file, replacing only an existing regular project file. */
+    suspend fun saveProjectText(
+        context: Context,
+        projectFolder: String,
+        relativePath: String,
+        content: String
+    ) = withContext(Dispatchers.IO) {
+        val root = safeProjectRoot(context, projectFolder)
+        val normalized = validateEditableProjectPath(relativePath)
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() <= MAX_PROJECT_FILE_BYTES) { "Project file exceeds the 256 KiB edit limit." }
+
+        val file = resolveEditableProjectFile(root, normalized, createParents = false)
+        require(file.isFile) { "Project file does not exist: $normalized" }
+        writeProjectFileAtomically(file, bytes)
+    }
+
     suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) = withContext(Dispatchers.IO) {
         val root = safeProjectRoot(context, projectFolder)
         val sourceFile = File(root, "src/main.rs").canonicalFile
@@ -220,6 +276,63 @@ object LocalProjectStore {
         require(project.path.startsWith(projects.path + File.separator)) { "Project is outside app-private storage." }
         require(project.isDirectory && File(project, "Cargo.toml").isFile) { "Project is missing its Cargo.toml file." }
         return project
+    }
+
+    private fun validateEditableProjectPath(relativePath: String): String {
+        require(relativePath.length in 1..MAX_PROJECT_FILE_PATH_LENGTH) {
+            "Project path must be between 1 and $MAX_PROJECT_FILE_PATH_LENGTH characters."
+        }
+        val normalized = relativePath.replace('\\', '/')
+        require(!normalized.startsWith('/') && !normalized.contains('\u0000') && !Regex("^[A-Za-z]:").containsMatchIn(normalized)) {
+            "Project path must be relative."
+        }
+        val segments = normalized.split('/')
+        require(segments.none { it.isBlank() || it == "." || it == ".." || it.contains(':') }) {
+            "Project path contains an unsupported segment."
+        }
+        val extension = segments.last().substringAfterLast('.', "").lowercase(Locale.ROOT)
+        require(extension in allowedProjectFileExtensions) { "Unsupported project text-file extension." }
+        return segments.joinToString("/")
+    }
+
+    private fun resolveEditableProjectFile(root: File, normalizedPath: String, createParents: Boolean): File {
+        val segments = normalizedPath.split('/')
+        var current = root
+        segments.forEachIndexed { index, segment ->
+            val next = File(current, segment)
+            require(!Files.isSymbolicLink(next.toPath())) { "Symbolic links are not supported in project paths." }
+            if (index < segments.lastIndex) {
+                if (createParents && !next.exists()) {
+                    check(next.mkdir() || next.isDirectory) { "Could not create project directory: $segment" }
+                }
+                require(next.isDirectory) { "Project path parent is not a directory: $segment" }
+            }
+            val canonical = next.canonicalFile
+            require(canonical.path.startsWith(root.path + File.separator)) {
+                "Project file resolves outside app-private storage."
+            }
+            current = canonical
+        }
+        return current
+    }
+
+    private fun writeProjectFileAtomically(file: File, bytes: ByteArray) {
+        val parent = file.parentFile ?: error("Project file has no parent directory.")
+        val temporary = Files.createTempFile(parent.toPath(), ".forge-edit-", ".tmp").toFile()
+        try {
+            Files.write(temporary.toPath(), bytes)
+            try {
+                Files.move(
+                    temporary.toPath(), file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
     }
 
     private fun sanitizeProjectName(requestedName: String): String = requestedName

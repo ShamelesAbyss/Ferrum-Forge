@@ -1,37 +1,35 @@
-# Roadmap
+# Roadmap and release gates
 
-## P0 — make the source build verifiable
+## Implemented in the current worktree; hosted Android validation pending
 
-- Run CI on the current commit and resolve every compile, test, lint, and dependency-resolution failure.
-- Keep the checked-in Gradle Wrapper and its distribution checksum validated.
-- Run and resolve Compose UI, persistence, and archive tests; review adaptive layouts and accessibility.
-- The 101-lesson catalog and generator consistency check are present, and Android CI runs `python3 tools/generate_lesson_catalog.py --check` before the build; keep it required and verify builds on clean runners.
+- The bundled curriculum contains 101 validated Rust lessons and 20 guided project challenges.
+- The native app has app-private Cargo project storage, bounded ZIP import/export, Room project metadata, DataStore lesson progress, offline rule-based Bellatrix hints, and the preserved dedication.
+- The editor has bounded line numbers, lexical-only syntax hints, paired-delimiter/indentation handling, search/replace, undo/redo, font controls, keyboard shortcuts, autosave, project-file tabs, safe nested text-file creation, and serialized file switching. The optional compiler still builds only the one active file; Cargo dependencies and module-aware multi-file builds are unsupported.
+- The optional self-hosted rustc 1.97.1 / `wasm32-wasip1` backend returns real modules or diagnostics and never executes learner code on the server. The Android client requires encrypted configuration and a separate consent for each source transfer; returned WASI runs locally in WAMR.
+- The workspace observes AndroidX Window separating folds and has compact, expanded, vertical-hinge, and horizontal-fold layout branches. API 36 screenshot instrumentation now targets Academy, editor, terminal, Bellatrix, projects, expanded workspace, and side-by-side lesson/coding.
+- The above Android UI, file-management, fold, and end-to-end behaviors have **not yet been built or run on the current worktree**. Their presence is not validation evidence.
 
-## P0 — genuine Rust execution feasibility
+## P0 — hosted Android and functional validation
 
-- Feasibility review found patched rustc-in-WASM projects, but no production-ready offline Cargo toolchain that links and runs learner projects; see `docs/COMPILATION.md` before selecting a prototype.
-- Prototype must demonstrate novel Rust source becoming a linked artifact with a genuine pinned compiler and the chosen local execution runtime. A WASM runtime alone, Miri, syntax coloring, and mocked output do not satisfy this gate.
-- Evaluate WAMR only as a candidate execution runtime once the exact compiler output format and linker path are established; connect stdin/stdout/stderr, exit status, host capability grants, termination, and resource caps.
-- Decide honestly whether compilation occurs inside the app, in a separately installed environment, or in an explicit self-hosted service. No route may be silently substituted.
-- Test on supported API levels and actual Android devices. Do not ship an execution screen until novel user-authored Rust is compiled by real rustc and executed by the documented backend.
+- Push the checkpoint to `feature/rust-backend-prototype` and review the complete GitHub-hosted `ubuntu-24.04` x86-64 build, test, lint, release-variant assembly, and API 36 x86-64 emulator reports.
+- Diagnose the previous emulator crash from the newly captured logcat/native stack before changing code. The mandatory test must compile novel Rust, run the returned module locally in WAMR, verify real output, and navigate a real rustc diagnostic back to its source line.
+- Review the seven instrumented runtime screenshots and confirm they are genuine app captures. Do not describe any unexecuted test as passed.
+- Verify the universal APK contains both `arm64-v8a` and `x86_64` WAMR/JNI libraries. x86-64 emulator success is not proof of physical ARM64 or GrapheneOS operation.
+- Rerun persistence, archive, editor, tab-switch, shell, cancellation, accessibility, and adaptive-layout tests on the hosted runner. Process-death recovery, physical hinge geometry, external mouse behavior, and physical-device behavior remain unverified unless separately exercised.
 
-## P1 — complete local application foundations
+## P0 — distribution notices and security
 
-- Room now stores project metadata, favorites, and self-reported challenge completion; keep file contents in app-private storage and lesson progress in DataStore.
-- Test bounded Storage Access Framework ZIP import/export, restore/recovery, archive edge cases, and behavior across process interruption.
-- The editor now has tested lexical syntax hints, safe delimiter/indent behavior, case-insensitive in-file search, and a horizontally scrollable Rust shortcut row. Remaining work includes line numbers, fuller tab/indent navigation, and genuine compiler-backed diagnostics; do not present lexical colors as compiler diagnostics.
-- The app now contains 20 distinct project briefs with requirements and completion checks, plus Room-backed self-reported completion marks; validate the UI on phone, tablet, and foldable layouts.
-- The Forge editor now offers an explicit, inline Bellatrix hint for a selected excerpt, and its offline rule map covers six selected diagnostic codes. Remaining Bellatrix work includes broader progressive hints and accessible animation settings; these hints are not compiler analysis.
+- Complete and review the resolved **release runtime** Android dependency/license inventory and include required texts/notices in the APK and release materials. The current notice explicitly says this inventory is incomplete; AndroidX Window has an individual Apache-2.0 text, but that does not close the graph-wide gap.
+- Review the pinned WAMR source/header composition against the bundled Apache-2.0/LLVM exception, Nuxi BSD-2-Clause, and CC0 texts. Preserve the optional compiler-backend crate's dependency notices if distributing a backend binary or image.
+- The undocumented raster mascot and banner have been removed; the current original vector mark is repository source covered by MIT. Keep future artwork provenance and license information explicit.
+- Complete an application security/privacy review, including WAMR limits, compiler-client cancellation/timeouts, HTTPS enforcement, encrypted token handling, storage boundaries, and source-retention disclosures. Limits are defense-in-depth, not a formal sandbox certification.
 
-## P1 — security and release readiness
+## P1 — adaptive usability and recovery
 
-- Perform dependency/license and secret-scanning audits.
-- Define and test the source-code sandbox, network default-deny behavior, quotas, cancellation, and storage retention.
-- Produce actual screenshots from a running build and validate foldable/tablet layouts on appropriate infrastructure.
-- Benchmark startup, APK size, toolchain storage, memory use, and compile performance; report only measured values.
-- Create an owner-controlled production signing key through a secure process; retain owner access and never commit the key.
-- Build, zip-align, sign, verify, and install the final release APK before creating a non-draft, non-prerelease stable tag.
+- Verify compact bottom navigation, accessible full-screen editor, collapsible Bellatrix, resizable terminal, expanded project tree/editor/Bellatrix, side-by-side lesson/coding, keyboard navigation, hinge gutters, and orientation/fold state recovery on suitable form factors.
+- Add or complete process-death recovery and physical fold/unfold tests. Validate cursor position, active file/project, terminal history/output, and lesson progress after recreation and resizing.
+- Measure APK size, startup, memory, backend compilation time, runtime limits, and representative screen usability; publish measurements and unverified compatibility clearly.
 
 ## Stable release gate
 
-Do not publish `v1.0.0` or a production APK until real Rust compilation/execution, automated tests, security/privacy review, actual screenshots, owner-controlled signing, signature verification, checksum generation, and exact artifact installation have all passed. The current repository does not satisfy this gate.
+Do not create or publish `v1.0.0` or a production APK until hosted functional gates, license notices, security review, universal native-library checks, screenshots, and release artifact verification pass. The required release is application ID `com.shamelessabyss.ferrumforge`, version code `1`, production-signed, non-debuggable, zip-aligned, install-verified, and accompanied by a SHA-256 checksum, manifest, and concise stable release notes. Never publish a debug/unsigned APK, placeholder, prerelease, or a partially verified release. Create and preserve the owner-controlled production key securely; never commit or disclose its credentials.

@@ -1,47 +1,58 @@
 # Rust compilation and execution
 
-## Current status
+## Implemented architecture
 
-Rust compilation is not available in Ferrum Forge. The editor cannot compile or run learner source, and the app does not show simulated compiler output.
+Ferrum Forge includes an **optional, self-hosted Rust compilation path**. There is no default compiler host and configuring a server does not initiate a connection. A learner may configure a server they control, then must approve each source transfer in a separate confirmation dialog. The dialog identifies the open file, UTF-8 source size, and server host. The confirmed single-file source is sent to that server over HTTPS in release builds. HTTP is accepted only for loopback endpoints in debug builds, for emulator development. Redirects are disabled.
 
-Forge Shell currently provides only `help`, `clear`, `pwd`, `ls`, `cd`, `cat`, `history`, and `status` over the active app-private draft or project. `cat` reads bounded UTF-8 files through canonical-path checks; commands do not launch subprocesses or modify project files. `cargo` and `rustc` commands return an explicit unavailable message and are not run. The shell does not accept program stdin because no program execution backend is connected.
+The app stores the bearer token using Android Keystore-backed AES-GCM. The app sends one Rust source file and an edition to the backend. The backend invokes the pinned Rust 1.97.1 `rustc` with its `wasm32-wasip1` standard library, and returns a real WebAssembly module or real compiler diagnostics. The service does not execute learner programs. Ferrum Forge validates the response and executes returned WASI bytecode locally through its bounded WAMR JNI runtime. Compilation never edits the source buffer.
 
-The repository contains a prototype JNI runner built around WebAssembly Micro Runtime (WAMR). It accepts a precompiled WebAssembly module and is intended for WASI Preview 1 modules. Source-level protections include module-size, memory, table, vector-count, output, timeout, and cancellation limits, rejection of start sections and imported tables, and no filesystem preopens. It also rejects `wasi_snapshot_preview1.poll_oneoff`: WAMR's configured single-thread WASI implementation can block in a host sleep that its terminate API does not interrupt. Such modules receive an explicit error rather than running without a reliable cancellation bound. This runner has not yet passed an Android build or emulator test for the current changes. It is not connected to the editor.
+Compiler errors use rustc's JSON diagnostic spans: entries with a source line are shown as navigation controls, which return to the active editor and place the caret at that line. The real E0308 end-to-end instrumentation test now exercises this path; Android execution is still pending hosted validation.
 
-## Selected architecture
+The backend has no default public endpoint. The service requires a bearer token of at least 32 characters, accepts one active compilation at a time, limits source input to 1 MiB and returned modules to 16 MiB, and caps captured compiler output. Rust stdout/stderr diagnostics are only returned to the requesting app; the service does not log learner source. Each compile uses an isolated temporary directory. The service supports editions 2018, 2021, and 2024.
 
-The selected design compiles locally with the pinned Rubrc WebAssembly Rust toolchain inside a packaged WebView, then passes the resulting `wasm32-wasip1` module to the JNI WAMR runner. User source must remain on-device. No compiler or source code is sent to a service.
+## Supported scope and limitations
 
-Rubrc is pinned to `8c012fc2db16782271a8b91def1ccca8d117b057`. That upstream revision describes itself as pre-release software. Its production web runtime defaults to a remote crates proxy. Ferrum Forge must remove that path and deny WebView network access before bundling it. External Cargo dependencies, build scripts, and procedural macros remain unsupported unless separately sandboxed and tested.
+- One dependency-free Rust source file with a `main` function. Compilation uses `rustc` directly; Cargo is not invoked.
+- Cargo dependencies, multiple source files, build scripts, procedural macros, arbitrary build tools, and network/package downloads are unsupported.
+- The backend compiles only. It never launches the learner's generated program.
+- The generated `wasm32-wasip1` module runs locally in WAMR, with source-level limits on module size, memory, tables, function/section counts, execution time, stdout/stderr, and cancellation. WASM start sections, imported tables, multiple memories, unsupported memory limits, and the potentially blocking `wasi_snapshot_preview1.poll_oneoff` import are rejected. No host filesystem directory is preopened, and guest stdin is `/dev/null`.
+- These limits are defense-in-depth controls, not a completed security audit or proof against all malicious WebAssembly. Module loading and instantiation are outside the guest execution watchdog. Do not use the feature with an untrusted compiler host or treat it as a production sandbox without independent review.
+- A self-hosted server operator can read source sent to that server. HTTPS protects transit, not the server operator's access. Never send confidential source unless the server is trusted and the per-run disclosure is acceptable.
+- No physical ARM64 Android or GrapheneOS execution has been verified. Universal-APK ARM64 compatibility remains expected, not established, until exercised on suitable ARM64 Android hardware.
 
-The checked-in Rubrc compiler modules are approximately 215 MiB before the WebView bundle, Rust source archive, target sysroot, and application overhead. The offline package is not built. The Rubrc root declares `MIT OR Apache-2.0`, but the pinned tree lacks the corresponding license and notice files. License texts, bundled compiler-module rights, and all transitive notices must be resolved before distribution.
+## Setup and API
 
-WAMR is pinned to `0fa421193212b3fb45c7f59ec53662cc2851fcc7`. CMake configures `arm64-v8a` and `x86_64`. The Android build and runtime are not validated for either ABI. A host-only C++ syntax check does not establish Android compatibility.
+Build and test the backend on Linux with the pinned toolchain and target:
 
-## Runner controls in source
+```sh
+rustup toolchain install 1.97.1 --profile minimal --target wasm32-wasip1
+cargo +1.97.1 test --manifest-path compiler-backend/Cargo.toml --locked
+```
 
-The current JNI prototype rejects modules larger than 16 MiB, WASM start sections, imported tables, multiple memories, unsupported memory limits, tables whose effective growth ceiling could exceed 65,536 elements, duplicate or out-of-order sections, `poll_oneoff`, excessive function/type/section-vector counts, and initial memory above the requested page limit. It supplies `/dev/null` as stdin, configures no filesystem preopens or environment variables, captures stdout and stderr in bounded pipes, and caps output at 64 KiB. It also implements a 512 KiB guest stack, an 8 MiB host-managed heap, a 120-second maximum execution watchdog, per-run identifiers, and coroutine cancellation. The watchdog starts after module loading and instantiation; those bounded preparatory stages are not covered by the guest execution timer.
+Choose and securely preserve a random token locally, then run the service bound to loopback behind a TLS reverse proxy such as the included `compiler-backend/Caddyfile.example`:
 
-These controls describe source code only. Their behavior, bypass resistance, and memory accounting must be verified with adversarial modules on Android. The filesystem-denial and resource-limit fixtures must pass on the API 36 x86-64 emulator. Network-denial behavior must be established before the compiler bridge is enabled.
+```sh
+export FERRUM_COMPILER_TOKEN="$(openssl rand -hex 32)"
+export FERRUM_BIND="127.0.0.1:8787"
+cargo +1.97.1 run --release --manifest-path compiler-backend/Cargo.toml --locked
+```
 
-## Required integration and release tests
+The service exposes unauthenticated `GET /v1/health` metadata and authenticated `POST /v1/compile`. Compile requests use JSON with `source` and optional `edition`. Successful responses use `application/wasm` and the `x-ferrum-target: wasm32-wasip1` header. Errors use JSON fields `code`, `message`, optional `diagnostics` and `exit_code`, and `timed_out`. The sample deployment configuration terminates TLS and keeps the Rust service loopback-only; deployment operators must also apply their own access controls, rate limits, monitoring, and backup/secret procedures.
 
-Before advertising compilation, the implementation must:
+## Validation status
 
-1. Build a packaged, cold-start offline compiler using the pinned compiler and complete Rust `wasm32-wasip1` sysroot.
-2. Remove all remote crate-proxy and asset-fetch paths. Verify WebView resource requests fail closed and source never leaves the device.
-3. Reject unsupported Cargo manifests, dependency declarations, build scripts, and procedural macros before invoking compilation.
-4. Pass diagnostics and compiler exit status to the UI. Transfer successful WASI output to `WamrExecutor` without changing user source.
-5. Verify ordinary programs, syntax/type/ownership errors, stdout, stderr, exit status, invalid modules, filesystem and network denial, cancellation, timeout, output caps, memory and table limits, and multi-file behavior.
-6. Run the actual Android Gradle build, unit tests, lint, and API 36 x86-64 emulator suite on GitHub-hosted `ubuntu-24.04`. Verify the runner architecture is x86-64.
-7. Check both native libraries in the universal APK. Report ARM64 Android and GrapheneOS as unverified unless compilation and execution are tested on suitable ARM64 Android infrastructure.
-8. Record exact versions, licenses, offline bundle size, cold-start and compile timings, peak memory, supported Rust features, and known limitations.
-9. Validate the production-signed release artifact, install it, exercise compile/run in the app, and retain screenshots and test reports.
+The Rust backend's unit tests and strict Clippy checks passed during development, including bearer-token rejection, genuine Rust-to-WASI compilation, real invalid-source diagnostics, and bounded output capture. On the previous Android API 36 x86-64 run, debug/release variants built and all but one UI test passed; the ownership test opened the wrong lesson, and its target has now been corrected. The WAMR instrumentation process terminated with status `-1`, and that run saved neither a native stack nor logcat, so the root cause remains unknown. The updated CI now captures logcat before emulator teardown and wires a non-skippable end-to-end test that compiles previously unseen source through an isolated local backend and executes the returned module in WAMR. Those gates have not yet passed on the updated source; app-level compile-and-run remains **implemented but not yet validated**.
 
-Until these gates pass, keep Rust compile/run controls unavailable and describe Bellatrix guidance as curated offline assistance rather than compiler or LSP analysis.
+The earlier offline Rubrc/WebView compiler route was abandoned after its bounded corrective build still failed during `wasm-opt` with `wasm-opt failed with exit code 1` and `wasm-opt fallback is not enabled`. Rubrc is not part of the selected architecture or a release runtime dependency.
 
-## Background references
+## Release and compatibility evidence still required
 
-Rust documents `wasm32-wasip1` as a Tier 2 target with a standard library sysroot. Cargo build scripts and procedural macros can execute host code, so Cargo's offline flag alone is not a sandbox. [Rust WASI Preview 1 target](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip1.html) [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
+Before describing release functionality as verified, CI and release engineering must establish all of the following:
 
-Android's security guidance explains restrictions on executing writable native binaries in apps targeting API 29 and later. WAMR documents Android shared-library builds and WASI APIs, but packaging and runtime support must be validated in Ferrum Forge. [Android security best practices](https://developer.android.com/privacy-and-security/security-best-practices) [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime)
+1. The actual Android Gradle unit tests, lint, debug/release assembly, and API 36 x86-64 instrumentation suite pass on an asserted x86-64 `ubuntu-24.04` runner.
+2. The mandatory app-to-service-to-WAMR test compiles previously unseen Rust source, produces an actual WASI module, and runs it locally with the expected stdout and exit status.
+3. The universal production APK contains `arm64-v8a` and `x86_64` native runtime libraries and is production-signed, zip-aligned, installable, non-debuggable, and functionally exercised.
+4. ARM64 Android and GrapheneOS are reported as unverified unless tested on a physical or otherwise suitable ARM64 Android environment. Successful x86-64 emulator testing is not evidence of physical ARM64 execution.
+5. The distribution includes required third-party licenses/notices and records measured APK size, backend/runtime versions, test coverage, performance observations, and remaining limitations.
+
+See [the backend deployment README](../compiler-backend/README.md) for service operation and hardening guidance.

@@ -19,10 +19,10 @@ The catalog contains 101 authored lessons in ten ordered stages:
 
 Each lesson includes a concept, explanation, Rust example, expected behavior, exercise, hint, and three-choice knowledge check. Completion is stored locally. Structural tests check the minimum count, ten stages, unique slugs and titles, required fields, quiz option distinctness, and answer indexes.
 
-Examples and expected behavior are instructional content only. This app build does not compile or execute Rust, and the ownership illustration is not a runtime memory inspector.
+Examples and expected behavior are instructional content and are not executed automatically. Learners may open an example in Forge and use the optional self-hosted compile/run feature, which sends one dependency-free source file only after per-run confirmation. The ownership illustration is not a runtime memory inspector.
 
 ## Project challenges
 
 `ProjectChallengeCatalog.kt` contains 20 distinct guided briefs. Each has a difficulty, time estimate, project brief, at least three build requirements, explicit completion checks, and Rust concepts to practice. The Projects screen displays these as expandable cards.
 
-These are learning specifications, not prebuilt Cargo projects, compiler tests, or claims that example code runs. Learners can mark a challenge complete; that self-reported progress is persisted locally in Room and is not verified by code execution. No challenge is automatically applied to or allowed to overwrite a learner’s code.
+These are learning specifications, not prebuilt Cargo projects or claims that each brief has been tested by the compiler. Learners can mark a challenge complete; that self-reported progress is persisted locally in Room and is not verified by code execution. No challenge is automatically applied to or allowed to overwrite a learner’s code.

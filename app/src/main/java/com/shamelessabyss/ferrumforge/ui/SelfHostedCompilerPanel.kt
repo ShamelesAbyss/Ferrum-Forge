@@ -1,0 +1,335 @@
+package com.shamelessabyss.ferrumforge.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PasswordVisualTransformation
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
+import com.shamelessabyss.ferrumforge.data.SelfHostedCompilerSettings
+import com.shamelessabyss.ferrumforge.execution.RustCompilerApiException
+import com.shamelessabyss.ferrumforge.execution.RustCompilerClient
+import com.shamelessabyss.ferrumforge.execution.WamrExecutor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.net.URI
+import java.nio.charset.StandardCharsets
+
+private const val MAX_VISIBLE_OUTPUT_CHARS = 64 * 1024
+
+private data class RustDiagnosticSummary(
+    val level: String,
+    val code: String?,
+    val message: String,
+    val line: Int
+)
+
+private fun parseRustDiagnosticSummaries(raw: String): List<RustDiagnosticSummary> =
+    raw.lineSequence().mapNotNull { line ->
+        val json = runCatching { JSONObject(line) }.getOrNull() ?: return@mapNotNull null
+        if (json.optString("level") != "error") return@mapNotNull null
+        val spans = json.optJSONArray("spans") ?: return@mapNotNull null
+        val sourceSpan = (0 until spans.length())
+            .mapNotNull { index -> spans.optJSONObject(index) }
+            .firstOrNull { it.optBoolean("is_primary") }
+            ?: (0 until spans.length()).firstNotNullOfOrNull { spans.optJSONObject(it) }
+            ?: return@mapNotNull null
+        val lineNumber = sourceSpan.optInt("line_start", 0)
+        val message = json.optString("message").takeIf(String::isNotBlank) ?: return@mapNotNull null
+        if (lineNumber < 1) return@mapNotNull null
+        val code = json.optJSONObject("code")?.optString("code")?.takeIf(String::isNotBlank)
+        RustDiagnosticSummary(json.optString("level"), code, message, lineNumber)
+    }.distinctBy { Triple(it.code, it.message, it.line) }.toList()
+
+@Composable
+fun SelfHostedCompilerPanel(
+    context: Context,
+    source: String,
+    activeFile: String,
+    onNavigateToLine: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val settings by CompilerBackendSettingsStore.settings(context).collectAsState(initial = SelfHostedCompilerSettings())
+    val scope = rememberCoroutineScope()
+    var settingsDialog by rememberSaveable { mutableStateOf(false) }
+    var confirmSendDialog by rememberSaveable { mutableStateOf(false) }
+    var endpointDraft by rememberSaveable { mutableStateOf("") }
+    var tokenDraft by remember { mutableStateOf("") }
+    var sharingAcknowledged by rememberSaveable { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var status by rememberSaveable { mutableStateOf("Optional self-hosted compiler is disabled until you configure it.") }
+    var output by rememberSaveable { mutableStateOf("") }
+    var lastRunFingerprint by rememberSaveable { mutableStateOf<Int?>(null) }
+    val sourceBytes = source.toByteArray(StandardCharsets.UTF_8).size
+    val isStale = lastRunFingerprint != null && lastRunFingerprint != source.hashCode()
+    val diagnosticSummaries = remember(output) { parseRustDiagnosticSummaries(output) }
+    val endpointHost = runCatching { URI(settings.endpoint).host }.getOrNull().orEmpty()
+    val canCompile = settings.isConfigured && RustCompilerClient.isAllowedEndpoint(settings.endpoint) &&
+        RustCompilerClient.isAllowedBearerToken(settings.token) && sourceBytes in 1..(1024 * 1024) && !running
+
+    fun startCompileAndRun(sourceSnapshot: String, settingsSnapshot: SelfHostedCompilerSettings) {
+        if (running) return
+        running = true
+        lastRunFingerprint = sourceSnapshot.hashCode()
+        output = ""
+        status = "Sending the confirmed source snapshot to the self-hosted compiler…"
+        activeJob = scope.launch {
+            try {
+                val artifact = RustCompilerClient.compile(
+                    endpoint = settingsSnapshot.endpoint,
+                    bearerToken = settingsSnapshot.token,
+                    source = sourceSnapshot,
+                    edition = "2021"
+                )
+                status = "rustc compiled ${artifact.target}; executing the returned module locally in WAMR…"
+                val execution = WamrExecutor.executeOnIo(
+                    artifact.module,
+                    timeoutMs = 10_000,
+                    maxOutputBytes = 64 * 1024,
+                    maxMemoryPages = 512
+                )
+                val details = buildString {
+                    if (execution.stdout.isNotEmpty()) append(execution.stdout)
+                    if (execution.stderr.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n")
+                        append("[stderr]\n").append(execution.stderr)
+                    }
+                    if (execution.exitCode != null) {
+                        if (isNotEmpty()) append("\n")
+                        append("Process exit code: ").append(execution.exitCode)
+                    }
+                    execution.error?.let { error ->
+                        if (isNotEmpty()) append("\n")
+                        append("Runner error: ").append(error)
+                    }
+                    if (execution.timedOut) append("\nExecution timed out and was stopped.")
+                    if (execution.cancelled) append("\nExecution was cancelled.")
+                    if (execution.outputTruncated) append("\n[Output capped at 64 KiB]")
+                }
+                output = details.take(MAX_VISIBLE_OUTPUT_CHARS)
+                status = if (execution.succeeded) {
+                    "Compile succeeded; local WASI execution exited with code 0."
+                } else {
+                    "Compilation succeeded, but local WASI execution did not complete successfully."
+                }
+            } catch (cancelled: CancellationException) {
+                status = "Compile/run cancelled."
+                throw cancelled
+            } catch (failure: RustCompilerApiException) {
+                status = "rustc/API ${failure.errorCode} (HTTP ${failure.statusCode}): ${failure.message}"
+                output = failure.diagnostics?.take(MAX_VISIBLE_OUTPUT_CHARS)
+                    ?: failure.exitCode?.let { "rustc exit code: $it" }.orEmpty()
+                if (failure.timedOut) status = "Self-hosted rustc timed out; no program was run."
+            } catch (failure: Exception) {
+                status = "Compile/run failed: ${failure.message ?: failure.javaClass.simpleName}"
+                output = "No simulated compiler result is shown. Check the configured endpoint and retry."
+            } finally {
+                running = false
+                activeJob = null
+            }
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SELF-HOSTED RUST COMPILER", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                    Text(if (settings.isConfigured) "Configured · $endpointHost" else "Not configured", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                    enabled = !running,
+                    onClick = {
+                        endpointDraft = settings.endpoint
+                        tokenDraft = settings.token
+                        sharingAcknowledged = false
+                        settingsDialog = true
+                    }
+                ) { Text("Settings") }
+            }
+            Text(
+                "The server compiles one dependency-free Rust file. Ferrum Forge receives WASI bytecode and runs it locally; the server never executes learner programs.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { confirmSendDialog = true },
+                    enabled = canCompile,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Compile & run") }
+                if (running) {
+                    OutlinedButton(onClick = { activeJob?.cancel() }) { Text("Cancel") }
+                }
+            }
+            if (sourceBytes > 1024 * 1024) {
+                Text("This source exceeds the 1 MiB service limit.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall, color = if (status.contains("failed", ignoreCase = true) || status.contains("error", ignoreCase = true) || status.contains("timed out", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (isStale) {
+                Text("The editor source changed after this result; run again to validate the current version.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
+            if (output.isNotEmpty()) {
+                Text("DIAGNOSTICS / LOCAL OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                if (diagnosticSummaries.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        diagnosticSummaries.forEach { diagnostic ->
+                            TextButton(
+                                onClick = { onNavigateToLine(diagnostic.line) },
+                                enabled = !isStale,
+                                modifier = Modifier.fillMaxWidth().semantics {
+                                    contentDescription = "Go to compiler diagnostic line ${diagnostic.line}"
+                                }
+                            ) {
+                                Text(
+                                    "${diagnostic.code ?: diagnostic.level.uppercase()} · line ${diagnostic.line} · ${diagnostic.message}",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        output,
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+
+    if (settingsDialog) {
+        AlertDialog(
+            onDismissRequest = { settingsDialog = false },
+            title = { Text("Self-hosted compiler") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Configure only a server you control. Saving sends no network request. Release builds require HTTPS; debug builds also permit HTTP to localhost for the emulator integration test.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = endpointDraft,
+                        onValueChange = { endpointDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Server origin, e.g. https://compiler.example") }
+                    )
+                    OutlinedTextField(
+                        value = tokenDraft,
+                        onValueChange = { tokenDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Bearer token (at least 32 characters)") }
+                    )
+                    Text("The token is encrypted with Android Keystore. Source is never sent just by saving settings; each compile/run asks separately.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = sharingAcknowledged,
+                            onCheckedChange = { sharingAcknowledged = it },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Acknowledge compiler source-sharing risk"
+                            }
+                        )
+                        Text("I understand that confirmed source is sent to this server, whose operator can read it.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (settings.isConfigured) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    CompilerBackendSettingsStore.clear(context)
+                                    settingsDialog = false
+                                    status = "Self-hosted compiler settings removed."
+                                }
+                            }
+                        ) { Text("Forget server and token") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = sharingAcknowledged && RustCompilerClient.isAllowedEndpoint(endpointDraft) && RustCompilerClient.isAllowedBearerToken(tokenDraft),
+                    onClick = {
+                        scope.launch {
+                            runCatching { CompilerBackendSettingsStore.save(context, endpointDraft, tokenDraft) }
+                                .onSuccess {
+                                    settingsDialog = false
+                                    status = "Settings saved. Each compile/run still requires a separate source-sharing confirmation."
+                                }
+                                .onFailure { failure -> status = "Could not save settings: ${failure.message ?: "storage error"}" }
+                        }
+                    }
+                ) { Text("Save securely") }
+            },
+            dismissButton = { TextButton(onClick = { settingsDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (confirmSendDialog) {
+        AlertDialog(
+            onDismissRequest = { confirmSendDialog = false },
+            title = { Text("Send this source to your compiler?") },
+            text = {
+                Text(
+                    "Ferrum Forge will send the complete open file “$activeFile” (${sourceBytes} UTF-8 bytes) to $endpointHost for rustc compilation. The server operator can read this source. The server does not execute it: the returned WASI module will run locally under the app's WAMR limits. No source is sent unless you tap “Send source & compile”.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmSendDialog = false
+                        startCompileAndRun(source, settings)
+                    }
+                ) { Text("Send source & compile") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSendDialog = false }) { Text("Keep source local") } }
+        )
+    }
+}
