@@ -79,8 +79,12 @@ foreach(target ferrum_wamr ferrum_wasi)
     )
 endforeach()
 
-# CMake spells fetched assembly inputs relative to the build tree, but
-# spells external source-library paths absolutely. Clang's assembler
-# preserves that spelling in DWARF, so omit DWARF for this ASM target only.
-# Keep C/C++ debug information and deterministic ELF build IDs.
-target_compile_options(ferrum_wamr PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:-g0>")
+option(FERRUM_REPRODUCIBLE_RELEASE "Exclude native debug paths before the distribution link" OFF)
+if(FERRUM_REPRODUCIBLE_RELEASE)
+    # CMake spells external and fetched ASM inputs differently. Suppress only
+    # WAMR assembly debug info here, then omit non-runtime debug sections at the
+    # release link so they cannot influence the generated ELF build ID.
+    # The debug Android variant still retains native debugger information.
+    target_compile_options(ferrum_wamr PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:-g0>")
+    target_link_options(ferrum_wasi PRIVATE "-Wl,--strip-debug")
+endif()

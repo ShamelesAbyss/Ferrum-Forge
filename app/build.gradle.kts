@@ -29,6 +29,12 @@ android {
         }
     }
 
+    buildTypes.named("release") {
+        externalNativeBuild {
+            cmake { arguments += "-DFERRUM_REPRODUCIBLE_RELEASE=ON" }
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
