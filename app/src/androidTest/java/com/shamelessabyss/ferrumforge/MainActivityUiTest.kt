@@ -148,7 +148,7 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("Rust compilation is optional and self-hosted", substring = true)
             .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Shell").performClick()
-        composeRule.onNodeWithText("Compile & run").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Compile & run").assertIsDisplayed()
     }
 
     @Test
@@ -179,14 +179,14 @@ class MainActivityUiTest {
                 addedFile.isFile && addedFile.readText() == addedSource
             }
 
-            composeRule.onNodeWithContentDescription("Open tab src/main.rs").performClick()
+            composeRule.onNodeWithContentDescription("Open tab src/main.rs").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithText("Hello from ${project.name}!", substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithText("Hello from ${project.name}!", substring = true)
                 .performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("Open tab src/notes.rs").performClick()
+            composeRule.onNodeWithContentDescription("Open tab src/notes.rs").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithText(addedSource, substring = true)
                     .fetchSemanticsNodes().isNotEmpty()

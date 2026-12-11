@@ -1484,14 +1484,16 @@ private fun LibraryPage(context: Context) {
             title = { Text(if (selectedLicense == "THIRD_PARTY_NOTICES.md") "Third-party notices" else selectedLicense!!.removeSuffix(".txt")) },
             text = {
                 Column(
-                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    Modifier.heightIn(max = 440.dp).verticalScroll(remember(selectedLicense) {
+                        androidx.compose.foundation.ScrollState(0)
+                    }),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (selectedLicense == "THIRD_PARTY_NOTICES.md") {
-                        Text(selectedLicenseText.orEmpty(), style = MaterialTheme.typography.bodySmall)
                         licenseDocuments.forEach { (filename, label) ->
                             TextButton(onClick = { selectedLicense = filename }) { Text("View $label") }
                         }
+                        Text(selectedLicenseText.orEmpty(), style = MaterialTheme.typography.bodySmall)
                     } else {
                         TextButton(onClick = { selectedLicense = "THIRD_PARTY_NOTICES.md" }) { Text("← Back to notice index") }
                         Text(selectedLicenseText.orEmpty(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)

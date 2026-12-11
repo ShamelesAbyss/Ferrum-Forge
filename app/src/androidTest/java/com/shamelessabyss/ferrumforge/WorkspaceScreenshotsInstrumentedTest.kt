@@ -1,6 +1,7 @@
 package com.shamelessabyss.ferrumforge
 
 import android.content.pm.ActivityInfo
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.hasText
@@ -60,7 +61,15 @@ class WorkspaceScreenshotsInstrumentedTest {
         composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
         composeRule.onNodeWithText("The ownership idea").performClick()
         composeRule.onNodeWithText("Open example in Forge").performScrollTo().performClick()
+        val arguments = InstrumentationRegistry.getArguments()
+        check(arguments.getString("ferrumResizeEmulator") == "true") {
+            "Expanded display capture requires explicit CI emulator permission"
+        }
+        val oldSize = Regex("""Override size:\s*(\d+x\d+)""").find(displayCommand("wm size"))?.groupValues?.get(1)
+        val oldDensity = Regex("""Override density:\s*(\d+)""").find(displayCommand("wm density"))?.groupValues?.get(1)
         try {
+            displayCommand("wm size 2000x2600")
+            displayCommand("wm density 320")
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithContentDescription("Persistent project tree panel")
@@ -71,17 +80,24 @@ class WorkspaceScreenshotsInstrumentedTest {
             composeRule.onNodeWithContentDescription("Adjust project tree width").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Adjust Bellatrix panel width").assertIsDisplayed()
             composeRule.waitForIdle()
-            capture(outputDirectory, "workspace-expanded-landscape.png")
+            capture(outputDirectory, "workspace-expanded.png")
 
             composeRule.onNodeWithText("Lesson").performClick()
             composeRule.onNodeWithText("The ownership idea").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Adjust lesson and coding pane proportions").assertIsDisplayed()
-            capture(outputDirectory, "lesson-coding-expanded-landscape.png")
+            capture(outputDirectory, "lesson-coding-expanded.png")
         } finally {
+            displayCommand("wm size ${oldSize ?: "reset"}")
+            displayCommand("wm density ${oldDensity ?: "reset"}")
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             composeRule.waitForIdle()
         }
     }
+
+    private fun displayCommand(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText() }
 
     private fun capture(directory: File, name: String) {
         composeRule.waitForIdle()

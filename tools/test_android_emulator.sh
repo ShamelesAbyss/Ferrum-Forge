@@ -5,6 +5,7 @@ adb logcat -c
 trap 'adb logcat -b all -d -v threadtime > app/build/validation-logcat/api36-x86_64-logcat.txt || true' EXIT
 adb reverse tcp:8787 tcp:8787
 ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.ferrumResizeEmulator=true \
   -Pandroid.testInstrumentationRunnerArguments.ferrumBackendUrl=http://localhost:8787 \
   -Pandroid.testInstrumentationRunnerArguments.ferrumBackendToken="${FERRUM_TEST_TOKEN:?Test-only compiler token required}"
 mkdir -p app/build/validation-screenshots/instrumented
