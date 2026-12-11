@@ -100,7 +100,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun compilerSettingsRequireRiskAcknowledgementAndRunConsent() = runBlocking {
+    fun compilerSettingsRequireRiskAcknowledgementAndRunConsent() = runBlocking<Unit> {
         CompilerBackendSettingsStore.clear(composeRule.activity)
         try {
             composeRule.onNodeWithText("Shell").performClick()
@@ -145,7 +145,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun projectEditorCreatesAndSwitchesBetweenIndependentlySavedFiles() = runBlocking {
+    fun projectEditorCreatesAndSwitchesBetweenIndependentlySavedFiles() = runBlocking<Unit> {
         val project = LocalProjectStore.createProject(
             composeRule.activity,
             "multi-file-ui-${System.currentTimeMillis()}"
@@ -278,7 +278,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun missingProjectSourceIsReportedWithoutOpeningOrRecreatingIt() = runBlocking {
+    fun missingProjectSourceIsReportedWithoutOpeningOrRecreatingIt() = runBlocking<Unit> {
         val project = LocalProjectStore.createProject(
             composeRule.activity,
             "missing-source-${System.currentTimeMillis()}"
@@ -302,7 +302,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun projectTreeRetainsCargoFilesAndReportsItsCap() = runBlocking {
+    fun projectTreeRetainsCargoFilesAndReportsItsCap() = runBlocking<Unit> {
         val project = LocalProjectStore.createProject(
             composeRule.activity,
             "tree-test-${System.currentTimeMillis()}"
@@ -323,7 +323,7 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun projectFileReaderIsBoundedAndRejectsTraversal() = runBlocking {
+    fun projectFileReaderIsBoundedAndRejectsTraversal() = runBlocking<Unit> {
         val project = LocalProjectStore.createProject(
             composeRule.activity,
             "shell-read-${System.currentTimeMillis()}"

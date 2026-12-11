@@ -28,12 +28,12 @@ class RustCompilerEndToEndTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before
-    fun clearCompilerSettings() = runBlocking {
+    fun clearCompilerSettings() = runBlocking<Unit> {
         CompilerBackendSettingsStore.clear(composeRule.activity)
     }
 
     @After
-    fun removeDisposableCompilerSettings() = runBlocking {
+    fun removeDisposableCompilerSettings() = runBlocking<Unit> {
         CompilerBackendSettingsStore.clear(composeRule.activity)
     }
 

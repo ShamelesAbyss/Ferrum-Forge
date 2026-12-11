@@ -26,7 +26,7 @@ class WamrExecutionInstrumentedTest {
             .use { it.readBytes() }
 
     @Test
-    fun executesRustWasiAndCapturesStdoutStderrAndZeroExitStatus() = runBlocking {
+    fun executesRustWasiAndCapturesStdoutStderrAndZeroExitStatus() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("smoke"))
 
         assertEquals("ferrum-forge-wasi-ok\n", result.stdout)
@@ -37,7 +37,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun preservesNonzeroWasiExitStatus() = runBlocking {
+    fun preservesNonzeroWasiExitStatus() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("nonzero"))
 
         assertEquals(7, result.exitCode)
@@ -45,7 +45,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun guestCannotReadHostFilesystemWithoutPreopens() = runBlocking {
+    fun guestCannotReadHostFilesystemWithoutPreopens() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("filesystem_denied"))
 
         assertEquals(0, result.exitCode)
@@ -54,7 +54,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsMalformedWasmWithAnHonestError() = runBlocking {
+    fun rejectsMalformedWasmWithAnHonestError() = runBlocking<Unit> {
         val result = WamrExecutor.execute(byteArrayOf(0x01, 0x02, 0x03))
 
         assertNull(result.exitCode)
@@ -62,7 +62,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsUnboundedWasmStartSectionBeforeInstantiation() = runBlocking {
+    fun rejectsUnboundedWasmStartSectionBeforeInstantiation() = runBlocking<Unit> {
         val startSection = wasmHeader + byteArrayOf(8, 1, 0)
         val result = WamrExecutor.execute(startSection)
 
@@ -71,7 +71,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsDeclaredInitialMemoryAboveTheRequestedCeiling() = runBlocking {
+    fun rejectsDeclaredInitialMemoryAboveTheRequestedCeiling() = runBlocking<Unit> {
         // One memory with a 65-page minimum; reject it before WAMR allocates.
         val oversizedMemory = wasmHeader + byteArrayOf(5, 3, 1, 0, 65)
         val result = WamrExecutor.execute(oversizedMemory, maxMemoryPages = 64)
@@ -81,7 +81,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsUnboundedTableWhoseGrowthCouldExceedLimit() = runBlocking {
+    fun rejectsUnboundedTableWhoseGrowthCouldExceedLimit() = runBlocking<Unit> {
         val unboundedTable = wasmHeader + byteArrayOf(4, 6, 1, 0x70, 0, 0x81.toByte(), 0x80.toByte(), 2)
         val result = WamrExecutor.execute(unboundedTable)
 
@@ -90,7 +90,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsImportedTableBeforeInstantiation() = runBlocking {
+    fun rejectsImportedTableBeforeInstantiation() = runBlocking<Unit> {
         val importedTable = wasmHeader + byteArrayOf(
             2, 9, 1, 1, 'm'.code.toByte(), 1, 't'.code.toByte(), 1, 0x70, 0, 0
         )
@@ -101,7 +101,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsDuplicateAndOutOfOrderSections() = runBlocking {
+    fun rejectsDuplicateAndOutOfOrderSections() = runBlocking<Unit> {
         val duplicate = wasmHeader + byteArrayOf(4, 1, 0, 4, 1, 0)
         val outOfOrder = wasmHeader + byteArrayOf(5, 3, 1, 0, 0, 4, 1, 0)
 
@@ -113,7 +113,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsUnknownWasmSectionIds() = runBlocking {
+    fun rejectsUnknownWasmSectionIds() = runBlocking<Unit> {
         val unsupported = wasmHeader + byteArrayOf(13, 0)
         val result = WamrExecutor.execute(unsupported)
 
@@ -122,7 +122,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsTinyModuleWithAttackerControlledFunctionCount() = runBlocking {
+    fun rejectsTinyModuleWithAttackerControlledFunctionCount() = runBlocking<Unit> {
         // A function-section vector count that would otherwise prompt multi-gigabyte loader allocation.
         val oversizedFunctionVector = wasmHeader + byteArrayOf(
             3, 5, 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x01
@@ -134,7 +134,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun rejectsBlockingWasiPollImportBeforeExecution() = runBlocking {
+    fun rejectsBlockingWasiPollImportBeforeExecution() = runBlocking<Unit> {
         val moduleName = "wasi_snapshot_preview1".encodeToByteArray()
         val fieldName = "poll_oneoff".encodeToByteArray()
         val importPayload = byteArrayOf(1, moduleName.size.toByte()) + moduleName +
@@ -147,7 +147,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun capsOutputAndReportsTruncation() = runBlocking {
+    fun capsOutputAndReportsTruncation() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("output"), maxOutputBytes = 1024)
 
         assertTrue(result.outputTruncated)
@@ -156,14 +156,14 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun enforcesTheGuestMemoryCeiling() = runBlocking {
+    fun enforcesTheGuestMemoryCeiling() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("memory"), maxMemoryPages = 64)
 
         assertTrue(result.error != null || result.exitCode != 0)
     }
 
     @Test
-    fun watchdogStopsAnInfiniteRustProgram() = runBlocking {
+    fun watchdogStopsAnInfiniteRustProgram() = runBlocking<Unit> {
         val result = WamrExecutor.execute(fixture("busy"), timeoutMs = 1_000)
 
         assertTrue(result.timedOut)
@@ -172,7 +172,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun coroutineCancellationStopsAnInfiniteRustProgram() = runBlocking {
+    fun coroutineCancellationStopsAnInfiniteRustProgram() = runBlocking<Unit> {
         val run = launch { WamrExecutor.execute(fixture("busy"), timeoutMs = 120_000) }
         delay(500)
         run.cancelAndJoin()
@@ -184,7 +184,7 @@ class WamrExecutionInstrumentedTest {
     }
 
     @Test
-    fun cancellingAQueuedRunDoesNotCancelTheActiveRun() = runBlocking {
+    fun cancellingAQueuedRunDoesNotCancelTheActiveRun() = runBlocking<Unit> {
         val active = async { WamrExecutor.execute(fixture("busy"), timeoutMs = 3_000) }
         delay(300)
         val queued = launch { WamrExecutor.execute(fixture("smoke")) }
