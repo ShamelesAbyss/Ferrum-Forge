@@ -1,0 +1,37 @@
+name: Queue Ignition release
+on:
+  workflow_run:
+    workflows: [Android CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  queue:
+    if: >-
+      github.repository == 'ShamelesAbyss/Ferrum-Forge' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_commit.message == 'Release v1.0.0 | Ignition'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ github.event.workflow_run.head_sha }}
+      KEY_READY: ${{ secrets.FERRUM_APK_SIGNING != '' }}
+      CERT_READY: ${{ vars.FERRUM_SIGNING_CERT_SHA256 != '' }}
+    steps:
+      - name: Queue exact approved main only with owner signing ready
+        run: |
+          set -eu
+          test "$KEY_READY" = true && test "$CERT_READY" = true || {
+            echo 'Owner signing has not been provisioned; no APK or tag was published.'
+            exit 1
+          }
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          test "$(git ls-remote "$url" refs/heads/main | cut -f1)" = "$SOURCE"
+          test "$(git ls-remote "$url" refs/tags/v1.0.0)" = ""
+          gh workflow run ignition-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f source="$SOURCE"

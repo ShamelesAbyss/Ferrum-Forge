@@ -157,4 +157,12 @@ class RustEditorBehaviorTest {
         assertEquals(null, selectedRustText(reversed, maxLength = 3))
         assertEquals(null, selectedRustText(collapsed))
     }
+
+    @Test
+    fun enterAtBeginningOfAlreadyBlankLineDoesNotThrow() {
+        val previous = TextFieldValue("\nfn main() {}", TextRange(0))
+        val incoming = TextFieldValue("\n\nfn main() {}", TextRange(1))
+        assertEquals(incoming, applyRustEditorInput(previous, incoming))
+    }
+
 }

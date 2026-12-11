@@ -29,6 +29,9 @@ set(SHARED_DIR "${WAMR_ROOT_DIR}/core/shared")
 set(WAMR_BUILD_PLATFORM "android")
 set(WAMR_BUILD_INTERP 1)
 set(WAMR_BUILD_FAST_INTERP 1)
+# Use WAMR's explicit software bounds checks rather than installing guest
+# fault handlers in the same process as Android ART.
+set(WAMR_DISABLE_HW_BOUND_CHECK 1)
 set(WAMR_BUILD_AOT 0)
 set(WAMR_BUILD_JIT 0)
 set(WAMR_BUILD_FAST_JIT 0)
@@ -37,7 +40,14 @@ set(WAMR_BUILD_LIBC_WASI 1)
 set(WAMR_BUILD_MULTI_MODULE 0)
 set(WAMR_BUILD_LIB_PTHREAD 0)
 set(WAMR_BUILD_LIB_WASI_THREADS 0)
+# The interpreter checks host cancellation flags on loops and branches
+# through this manager. Guest thread APIs and shared memories remain off.
+set(WAMR_BUILD_THREAD_MGR 1)
+set(WAMR_BUILD_SHARED_MEMORY 0)
 set(WAMR_BUILD_SIMD 0)
+# Pinned Rust's wasm32-wasip1 standard library uses reference-types encoding
+# for indirect calls. Preflight still bounds or rejects table declarations.
+set(WAMR_BUILD_REF_TYPES 1)
 
 include("${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake")
 
@@ -50,6 +60,9 @@ target_compile_features(ferrum_wasi PRIVATE cxx_std_17)
 target_compile_options(ferrum_wasi PRIVATE -Wall -Wextra -Wformat -Wformat-security)
 target_include_directories(ferrum_wasi PRIVATE "${IWASM_DIR}/include")
 target_link_libraries(ferrum_wasi PRIVATE ferrum_wamr log android dl m)
+
+# NDK r27 requires explicit 16 KiB ELF page alignment for newer Android devices.
+target_link_options(ferrum_wasi PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(ferrum_wasi PRIVATE -O2 -fvisibility=hidden)

@@ -535,10 +535,6 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
                     }
                     watchdogCv.notify_one();
                     watchdog.join();
-                    {
-                        std::lock_guard<std::mutex> activeLock(g_activeMutex);
-                        if (g_activeRunId == runId) g_activeInstance = nullptr;
-                    }
                     exitCode = static_cast<jint>(wasm_runtime_get_wasi_exit_code(instance));
                     hasExitCode = executed && !timedOut && !isCancelled(runId);
                     if (!executed) {
@@ -549,11 +545,21 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
                         else error = "WAMR trapped while running the WASI module.";
                     }
                 }
-                wasm_runtime_deinstantiate(instance);
             }
-            wasm_runtime_unload(module);
         }
     }
+    if (instance != nullptr) {
+        // Cancellation may arrive after publishing the instance but before the
+        // invocation starts. Revoke the shared pointer under the same lock
+        // nativeCancel uses before deallocating in every path.
+        {
+            std::lock_guard<std::mutex> activeLock(g_activeMutex);
+            if (g_activeRunId == runId) g_activeInstance = nullptr;
+        }
+        wasm_runtime_deinstantiate(instance);
+    }
+    // A cancellation immediately after loading still owns the loaded module.
+    if (module != nullptr) wasm_runtime_unload(module);
 
     close(stdoutPipe[1]);
     close(stderrPipe[1]);

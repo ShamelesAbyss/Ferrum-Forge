@@ -82,6 +82,15 @@ class LocalProjectStoreTest {
     }
 
     @Test
+    fun rejectedOversizeDraftKeepsPreviousSource() = runBlocking {
+        LocalProjectStore.saveDraft(context, "fn main() {}\n")
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { LocalProjectStore.saveDraft(context, "é".repeat(128 * 1024 + 1)) }
+        }
+        assertEquals("fn main() {}\n", LocalProjectStore.readDraft(context))
+    }
+
+    @Test
     fun refusesSymlinkedProjectPath() = runBlocking {
         val outside = Files.createTempDirectory("forge-outside").toFile()
         try {

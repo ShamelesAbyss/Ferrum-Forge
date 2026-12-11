@@ -3,7 +3,10 @@ package com.shamelessabyss.ferrumforge.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -23,7 +26,8 @@ object LocalProjectStore {
     private const val DRAFTS_DIR = "drafts"
     private const val IMPORTS_DIR = ".project-imports"
     private const val MAX_PROJECT_FILE_PATH_LENGTH = 512
-    private const val MAX_PROJECT_FILE_BYTES = 256L * 1024L
+    private val MAX_PROJECT_FILE_BYTES = MAX_EDITABLE_SOURCE_BYTES.toLong()
+    private val editorWriteLock = Mutex()
     private val allowedProjectFileExtensions = setOf(
         "rs", "toml", "md", "txt", "json", "yaml", "yml", "xml", "csv", "sh", "html", "css", "js", "ts"
     )
@@ -110,6 +114,7 @@ object LocalProjectStore {
             "Project source resolves outside app-private storage."
         }
         require(sourceFile.isFile) { "Project is missing src/main.rs." }
+        require(sourceFile.length() <= MAX_PROJECT_FILE_BYTES) { "Project file exceeds the 256 KiB edit limit." }
         sourceFile.readText(Charsets.UTF_8)
     }
 
@@ -179,15 +184,11 @@ object LocalProjectStore {
 
         val file = resolveEditableProjectFile(root, normalized, createParents = false)
         require(file.isFile) { "Project file does not exist: $normalized" }
-        writeProjectFileAtomically(file, bytes)
+        editorWriteLock.withLock { writeProjectFileAtomically(file, bytes) }
     }
 
-    suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) = withContext(Dispatchers.IO) {
-        val root = safeProjectRoot(context, projectFolder)
-        val sourceFile = File(root, "src/main.rs").canonicalFile
-        require(sourceFile.path.startsWith(root.path + File.separator))
-        sourceFile.writeText(source, Charsets.UTF_8)
-    }
+    suspend fun saveProjectMain(context: Context, projectFolder: String, source: String) =
+        saveProjectText(context, projectFolder, "src/main.rs", source)
 
     internal suspend fun setFavorite(context: Context, projectFolder: String, isFavorite: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -249,16 +250,19 @@ object LocalProjectStore {
         }
 
     suspend fun saveDraft(context: Context, source: String) = withContext(Dispatchers.IO) {
+        require(sourceFitsEditor(source)) { "Draft exceeds the 256 KiB edit limit." }
         val folder = File(context.filesDir, DRAFTS_DIR)
-        check(folder.exists() || folder.mkdirs())
-        File(folder, "main.rs").writeText(source, Charsets.UTF_8)
+        editorWriteLock.withLock {
+            check(folder.isDirectory || folder.mkdirs())
+            writeProjectFileAtomically(File(folder, "main.rs"), source.toByteArray(Charsets.UTF_8))
+        }
     }
 
     suspend fun readDraft(context: Context): String = withContext(Dispatchers.IO) {
-        File(context.filesDir, "$DRAFTS_DIR/main.rs")
-            .takeIf { it.isFile }
-            ?.readText(Charsets.UTF_8)
-            ?: "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+        val file = File(context.filesDir, "$DRAFTS_DIR/main.rs")
+        if (!file.exists()) return@withContext "fn main() {\n    println!(\"Forge your first idea.\");\n}\n"
+        require(file.isFile && file.length() <= MAX_PROJECT_FILE_BYTES) { "Saved draft cannot be opened safely." }
+        file.readText(Charsets.UTF_8)
     }
 
     private fun projectsRoot(context: Context): File {
@@ -320,7 +324,10 @@ object LocalProjectStore {
         val parent = file.parentFile ?: error("Project file has no parent directory.")
         val temporary = Files.createTempFile(parent.toPath(), ".forge-edit-", ".tmp").toFile()
         try {
-            Files.write(temporary.toPath(), bytes)
+            FileOutputStream(temporary).use { stream ->
+                stream.write(bytes)
+                stream.fd.sync()
+            }
             try {
                 Files.move(
                     temporary.toPath(), file.toPath(),

@@ -89,3 +89,10 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Keep the shipped compile/runtime graph stable independently of runner caches.
+configurations.configureEach {
+    if (name == "releaseCompileClasspath" || name == "releaseRuntimeClasspath") {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}

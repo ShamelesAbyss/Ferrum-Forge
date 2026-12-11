@@ -58,40 +58,34 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Capture compile and runtime dependency locks when bootstrapping
+        run: |
+          if [ ! -f app/gradle.lockfile ]; then
+            ./gradlew --no-daemon :app:dependencies --write-locks
+          fi
+          test -s app/gradle.lockfile
+
+      - name: Upload dependency lock snapshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-release-dependency-lock
+          path: app/gradle.lockfile
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Run unit tests, lint, and assemble debug and release variants
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
 
-      - name: Verify release APK native ABIs and debuggability
-        run: |
-          apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          test -n "$apk"
-          python3 - "$apk" <<'PY'
-          import struct
-          import sys
-          import zipfile
+      - name: Verify native release layout and qualify signing with a CI-only certificate
+        run: bash tools/sign_ci_fixture.sh
 
-          apk = sys.argv[1]
-          expected = {
-              "lib/arm64-v8a/libferrum_wasi.so": 183,
-              "lib/x86_64/libferrum_wasi.so": 62,
-          }
-          with zipfile.ZipFile(apk) as archive:
-              for path, expected_machine in expected.items():
-                  try:
-                      header = archive.read(path)[:20]
-                  except KeyError as error:
-                      raise SystemExit(f"Release APK is missing {path}") from error
-                  if len(header) < 20 or header[:4] != bytes((0x7F,)) + b"ELF" or header[4] != 2 or header[5] != 1:
-                      raise SystemExit(f"{path} is not a 64-bit little-endian ELF shared object")
-                  machine = struct.unpack_from("<H", header, 18)[0]
-                  if machine != expected_machine:
-                      raise SystemExit(f"{path} has ELF machine {machine}, expected {expected_machine}")
-          print(f"Verified arm64-v8a and x86_64 ELF machine types in {apk}")
-          PY
-          if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -q '^application-debuggable'; then
-            echo 'Release APK is marked debuggable.' >&2
-            exit 1
-          fi
+      - name: Upload non-distributable release-variant fixture for emulator
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ignition-ci-only-apk
+          path: ci-signed/*
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Capture resolved release runtime dependency graph
         run: |
@@ -154,6 +148,12 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Retrieve CI-only release variant fixture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ignition-ci-only-apk
+          path: ci-signed
+
       - name: Install pinned Rust WASI target and build execution fixtures
         run: |
           rustup toolchain install 1.97.1 --profile minimal --target wasm32-wasip1
@@ -205,6 +205,10 @@ jobs:
             adb shell am start -n com.shamelessabyss.ferrumforge/.MainActivity
             sleep 5
             adb exec-out screencap -p > app/build/validation-screenshots/academy-api36-pixel7.png
+            adb uninstall com.shamelessabyss.ferrumforge
+            (cd ci-signed; sha256sum --strict --check SHA256SUMS.txt)
+            adb install ci-signed/Ferrum-Forge-v1.0.0-Ignition.apk
+            python3 tools/verify_ignition_on_device.py
 
       - name: Upload instrumentation test reports
         if: always()
@@ -217,3 +221,19 @@ jobs:
             app/build/validation-logcat/
           if-no-files-found: warn
           retention-days: 14
+
+
+  release-signing-readiness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ShamelesAbyss/Ferrum-Forge'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Report whether owner signing is configured without reading key material
+        env:
+          KEY_READY: ${{ secrets.FERRUM_APK_SIGNING != '' }}
+          CERT_READY: ${{ vars.FERRUM_SIGNING_CERT_SHA256 != '' }}
+        run: |
+          printf 'Owner signing secret configured: %s
+' "$KEY_READY"
+          printf 'Public signer pin configured: %s
+' "$CERT_READY"

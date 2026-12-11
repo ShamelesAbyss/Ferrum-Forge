@@ -237,7 +237,7 @@ internal fun applyRustEditorInput(previous: TextFieldValue, incoming: TextFieldV
     }
     if (typed != '\n') return incoming
 
-    val lineStart = previous.text.lastIndexOf('\n', (cursor - 1).coerceAtLeast(0)).let { it + 1 }
+    val lineStart = previous.text.lastIndexOf('\n', cursor - 1).let { it + 1 }
     val currentLinePrefix = previous.text.substring(lineStart, cursor)
     val baseIndent = currentLinePrefix.takeWhile { it == ' ' || it == '\t' }
     val preceding = currentLinePrefix.trimEnd().lastOrNull()

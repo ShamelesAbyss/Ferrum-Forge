@@ -1,0 +1,180 @@
+name: Ignition release
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Exact main commit (optional for an owner dispatch)
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ferrum-v1.0.0-ignition
+  cancel-in-progress: false
+env:
+  SOURCE: ${{ inputs.source || github.sha }}
+  RELEASE_TAG: v1.0.0
+  APK_NAME: Ferrum-Forge-v1.0.0-Ignition.apk
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ShamelesAbyss/Ferrum-Forge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the exact approved main commit and green Android CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(uname -m)" = x86_64
+          test "$SOURCE" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE"
+          test "$(git ls-remote origin "refs/tags/$RELEASE_TAG")" = ""
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?head_sha=$SOURCE&branch=main&event=push&status=success" --jq '.total_count' | grep -Eq '^[1-9][0-9]*$'
+          test "$(head -n1 docs/releases/v1.0.0.md)" = '# v1.0.0 | Ignition'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fd
+      - name: Build native unsigned release on x86-64
+        run: |
+          set -eu
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          test -s app/gradle.lockfile
+          ./gradlew --no-daemon --stacktrace lintRelease assembleRelease
+          mkdir unsigned
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/
+          (cd unsigned; sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ignition-unsigned
+          path: unsigned/*
+          if-no-files-found: error
+          retention-days: 2
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fd
+      - run: sdkmanager "build-tools;36.0.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ignition-unsigned
+          path: unsigned
+      - name: Verify unsigned checksum and sign with the pinned owner certificate
+        env:
+          FERRUM_APK_SIGNING: ${{ secrets.FERRUM_APK_SIGNING }}
+          FERRUM_SIGNING_CERT_SHA256: ${{ vars.FERRUM_SIGNING_CERT_SHA256 }}
+        run: |
+          set -eu
+          (cd unsigned; sha256sum --strict --check SHA256SUMS.txt)
+          bash tools/sign_ignition.sh unsigned/app-release-unsigned.apk signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ignition-owner-signed
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fd
+      - run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ignition-owner-signed
+          path: signed
+      - name: Verify archived APK and enable emulator KVM
+        env:
+          EXPECTED_SIGNER: ${{ vars.FERRUM_SIGNING_CERT_SHA256 }}
+        run: |
+          set -eu
+          (cd signed; sha256sum --strict --check SHA256SUMS.txt)
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "signed/$APK_NAME" > signer.txt
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt)" = "$EXPECTED_SIGNER"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and interact with the exact production APK
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
+          disable-animations: true
+          script: |
+            adb install "signed/$APK_NAME"
+            python3 tools/verify_ignition_on_device.py
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ignition-owner-signed
+          path: signed
+      - name: Publish the new immutable stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE"
+          test "$(git ls-remote origin "refs/tags/$RELEASE_TAG")" = ""
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > existing-releases.txt
+          if grep -Fxq "$RELEASE_TAG" existing-releases.txt; then echo "Release already exists; refusing to overwrite." >&2; exit 1; fi
+          (cd signed; sha256sum --strict --check SHA256SUMS.txt)
+          git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" tag -a "$RELEASE_TAG" -m 'v1.0.0 | Ignition' "$SOURCE"
+          git push origin "refs/tags/$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" --verify-tag --draft --title 'v1.0.0 | Ignition' \
+            --notes-file docs/releases/v1.0.0.md "signed/$APK_NAME" signed/SHA256SUMS.txt
+          gh release download "$RELEASE_TAG" --dir downloaded --pattern "$APK_NAME" --pattern SHA256SUMS.txt
+          cmp signed/SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          (cd downloaded; sha256sum --strict --check SHA256SUMS.txt)
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest
+
+  public-verification:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Independently fetch stable release and verify its uploaded APK
+        run: |
+          set -eu
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$api" > latest.json
+          jq -e --arg tag "$RELEASE_TAG" --arg name "$APK_NAME" '.tag_name==$tag and .draft==false and .prerelease==false and ([.assets[].name]|sort)==([$name,"SHA256SUMS.txt"]|sort)' latest.json
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          for file in "$APK_NAME" SHA256SUMS.txt; do
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/$file" -o "$file"
+          done
+          sha256sum --strict --check SHA256SUMS.txt
+          test "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$RELEASE_TAG^{}" | cut -f1)" = "$SOURCE"

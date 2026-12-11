@@ -95,6 +95,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import com.shamelessabyss.ferrumforge.R
 import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
+import com.shamelessabyss.ferrumforge.data.replacementFitsEditor
+import com.shamelessabyss.ferrumforge.data.sourceFitsEditor
 import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
@@ -115,6 +117,7 @@ import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.editor.selectedRustText
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -190,14 +193,20 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     }
     LaunchedEffect(editorText, activeProjectFolder, activeProjectFile, draftLoaded) {
         if (!draftLoaded) return@LaunchedEffect
+        val targetFolder = activeProjectFolder
+        val targetFile = activeProjectFile
+        val sourceToSave = editorText
         kotlinx.coroutines.delay(450)
-        saveMessage = runCatching {
-            persistEditorSource(context, activeProjectFolder, activeProjectFile, editorText)
-        }.fold(
-            { if (activeProjectFolder == null) "Draft saved in app-private storage" else "$activeProjectFile saved in app-private storage" },
-            { "Save failed — copy your code before leaving" }
-        )
+        saveMessage = try {
+            persistEditorSource(context, targetFolder, targetFile, sourceToSave)
+            if (targetFolder == null) "Draft saved in app-private storage" else "$targetFile saved in app-private storage"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            "Save failed — copy your code before leaving"
+        }
     }
+
     fun openProjectTarget(folder: String?, file: String, source: String) {
         if (projectFileSwitching) {
             saveMessage = "A file is still opening; try again in a moment."
@@ -205,6 +214,10 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
         }
         if (!draftLoaded) {
             saveMessage = "Source is still loading; try again in a moment."
+            return
+        }
+        if (folder != null && folder == activeProjectFolder && file == activeProjectFile) {
+            route = ForgeRoute.FORGE.name
             return
         }
         val previousFolder = activeProjectFolder
@@ -578,14 +591,33 @@ private fun ForgePage(
         mutableStateOf(listOf(projectFile))
     }
     var filesRefresh by remember(projectFolder) { mutableIntStateOf(0) }
-    var editorValue by rememberSaveable(projectFolder, projectFile, stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(editorText))
+    // The root already saves source for activity recreation; do not put a second
+    // full text buffer in Android's saved-state transaction.
+    var selectionStart by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
+    var selectionEnd by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
+    var editorValue by remember(projectFolder, projectFile) {
+        mutableStateOf(TextFieldValue(editorText, TextRange(
+            selectionStart.coerceIn(0, editorText.length),
+            selectionEnd.coerceIn(0, editorText.length)
+        )))
+    }
+    LaunchedEffect(editorValue.selection) {
+        selectionStart = editorValue.selection.start
+        selectionEnd = editorValue.selection.end
     }
     var searchVisible by rememberSaveable(projectFolder) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(projectFolder) { mutableStateOf("") }
     var replacementText by rememberSaveable(projectFolder) { mutableStateOf("") }
     var editorFontSize by rememberSaveable(projectFolder) { mutableIntStateOf(14) }
     var shortcutSaveStatus by rememberSaveable(projectFolder) { mutableStateOf("") }
+    var editorLimitError by remember(projectFolder, projectFile) { mutableStateOf(false) }
+    fun rememberEdit(history: MutableList<TextFieldValue>, value: TextFieldValue) {
+        history.add(value)
+        var total = history.sumOf { it.text.length }
+        while (history.size > 100 || total > 1024 * 1024) {
+            total -= history.removeAt(0).text.length
+        }
+    }
     var selectionExplanationSource by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     var selectionExplanationText by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     val searchFocusRequester = remember(projectFolder) { FocusRequester() }
@@ -627,8 +659,12 @@ private fun ForgePage(
     fun applyEditorValue(updated: TextFieldValue) {
         if (isFileSwitching) return
         if (updated.text != editorValue.text) {
-            undoStack.add(editorValue)
-            if (undoStack.size > 100) undoStack.removeAt(0)
+            if (!sourceFitsEditor(updated.text)) {
+                editorLimitError = true
+                return
+            }
+            editorLimitError = false
+            rememberEdit(undoStack, editorValue)
             redoStack.clear()
         }
         editorValue = updated
@@ -636,14 +672,16 @@ private fun ForgePage(
     }
     fun undoEditorChange() {
         if (isFileSwitching || undoStack.isEmpty()) return
-        redoStack.add(editorValue)
+        rememberEdit(redoStack, editorValue)
+        editorLimitError = false
         val previous = undoStack.removeAt(undoStack.lastIndex)
         editorValue = previous
         onEditorChange(previous.text)
     }
     fun redoEditorChange() {
         if (isFileSwitching || redoStack.isEmpty()) return
-        undoStack.add(editorValue)
+        rememberEdit(undoStack, editorValue)
+        editorLimitError = false
         val next = redoStack.removeAt(redoStack.lastIndex)
         editorValue = next
         onEditorChange(next.text)
@@ -660,6 +698,10 @@ private fun ForgePage(
     }
     fun replaceAllMatches() {
         if (searchQuery.isEmpty()) return
+        if (!replacementFitsEditor(editorValue.text.length, searchMatches.size, searchQuery.length, replacementText.length)) {
+            editorLimitError = true
+            return
+        }
         val updatedText = editorValue.text.replace(searchQuery, replacementText, ignoreCase = true)
         if (updatedText != editorValue.text) applyEditorValue(TextFieldValue(updatedText))
     }
@@ -785,6 +827,9 @@ private fun ForgePage(
                         TextButton(onClick = { replaceCurrentMatch() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace") }
                         TextButton(onClick = { replaceAllMatches() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace all") }
                     }
+                }
+                if (editorLimitError) {
+                    Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))

@@ -43,6 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +54,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
@@ -107,28 +112,12 @@ fun AdaptiveWorkspace(
         val verticalFold = separatingFold?.orientation == FoldingFeature.Orientation.VERTICAL
         val horizontalFold = separatingFold?.orientation == FoldingFeature.Orientation.HORIZONTAL
         val isExpanded = maxWidth >= 760.dp || (verticalFold && maxWidth >= 640.dp)
-        val horizontalFoldLayout = horizontalFold && maxWidth >= 560.dp
         val rootHeight = maxHeight
         val projectTreeWidth = (maxWidth * projectTreeFraction).coerceIn(144.dp, 280.dp)
+        val bellatrixWidth = (maxWidth * bellatrixFraction).coerceIn(160.dp, 320.dp)
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
         val heightPx = with(density) { rootHeight.toPx().coerceAtLeast(1f) }
-        val hingeGutter = if (separatingFold != null) {
-            with(density) {
-                (if (horizontalFold) separatingFold.bounds.height() else separatingFold.bounds.width())
-                    .toDp()
-                    .coerceAtLeast(16.dp)
-            }
-        } else 0.dp
-        val bellatrixWidth = if (verticalFold && separatingFold != null) {
-            (maxWidth - with(density) { separatingFold.bounds.right.toDp() } - 18.dp).coerceAtLeast(196.dp)
-        } else {
-            (maxWidth * bellatrixFraction).coerceIn(160.dp, 320.dp)
-        }
-        val horizontalTopFraction = if (horizontalFold && separatingFold != null) {
-            val foldTop = with(density) { separatingFold.bounds.top.toDp().value }
-            ((foldTop - 56f) / (rootHeight.value - 56f).coerceAtLeast(1f)).coerceIn(0.36f, 0.64f)
-        } else 0.58f
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -169,86 +158,119 @@ fun AdaptiveWorkspace(
                     selectedSection = selectedSection,
                     onSelectSection = { selectedSectionName = it.name }
                 )
-                if (horizontalFoldLayout) {
-                    HorizontalFoldWorkspaceBody(
-                        selectedSection = selectedSection,
-                        hingeGutter = hingeGutter,
-                        topPaneFraction = horizontalTopFraction,
-                        projectTree = projectTree,
-                        editor = editor,
-                        terminal = terminal,
-                        bellatrix = bellatrix,
-                        lessonInstructions = lessonInstructions,
-                        lessonCoding = lessonCoding,
-                        shortcutToolbar = shortcutToolbar,
-                        terminalVisible = terminalVisible,
-                        onToggleTerminal = { terminalVisible = !terminalVisible },
-                        bellatrixVisible = bellatrixVisible,
-                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible }
-                    )
-                } else if (isExpanded) {
-                    ExpandedWorkspaceBody(
-                        selectedSection = selectedSection,
-                        projectTreeWidth = projectTreeWidth,
-                        bellatrixWidth = bellatrixWidth,
-                        projectTree = projectTree,
-                        editor = editor,
-                        terminal = terminal,
-                        bellatrix = bellatrix,
-                        lessonInstructions = lessonInstructions,
-                        lessonCoding = lessonCoding,
-                        shortcutToolbar = shortcutToolbar,
-                        terminalVisible = terminalVisible,
-                        onToggleTerminal = { terminalVisible = !terminalVisible },
-                        bellatrixVisible = bellatrixVisible,
-                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
-                        hingeGutter = if (verticalFold) hingeGutter else 0.dp,
-                        terminalHeight = (rootHeight * terminalHeightFraction)
-                            .coerceAtMost(rootHeight * 0.48f)
-                            .coerceAtLeast(72.dp),
-                        workspaceWidthPx = widthPx,
-                        onTerminalDrag = { deltaY ->
-                            terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
-                                .coerceIn(0.14f, 0.52f)
-                        },
-                        onAdjustTerminalHeight = { amount ->
-                            terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
-                        },
-                        onProjectTreeResize = { deltaX ->
-                            projectTreeFraction = (projectTreeFraction + deltaX).coerceIn(0.14f, 0.30f)
-                        },
-                        onBellatrixResize = { deltaX ->
-                            bellatrixFraction = (bellatrixFraction - deltaX).coerceIn(0.18f, 0.35f)
-                        },
-                        lessonInstructionsFraction = lessonInstructionsFraction,
-                        onLessonResize = { deltaX ->
-                            lessonInstructionsFraction = (lessonInstructionsFraction + deltaX).coerceIn(0.30f, 0.70f)
+                var workspaceOrigin by remember { mutableStateOf<Offset?>(null) }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
+                    workspaceOrigin = it.positionInWindow()
+                }) {
+                    val split = workspaceOrigin?.let { origin ->
+                        separatingFold?.bounds?.let { hinge ->
+                            calculateWorkspaceFold(
+                                windowStartPx = if (verticalFold) hinge.left else hinge.top,
+                                windowEndPx = if (verticalFold) hinge.right else hinge.bottom,
+                                workspaceOriginPx = if (verticalFold) origin.x else origin.y,
+                                workspaceSizePx = with(density) {
+                                    (if (verticalFold) maxWidth else maxHeight).roundToPx()
+                                }
+                            )
                         }
-                    )
-                } else {
-                    CompactWorkspaceBody(
-                        selectedSection = selectedSection,
-                        editor = editor,
-                        terminal = terminal,
-                        bellatrix = bellatrix,
-                        lessonInstructions = lessonInstructions,
-                        lessonCoding = lessonCoding,
-                        shortcutToolbar = shortcutToolbar,
-                        terminalVisible = terminalVisible,
-                        onToggleTerminal = { terminalVisible = !terminalVisible },
-                        bellatrixVisible = bellatrixVisible,
-                        onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
-                        terminalHeight = (rootHeight * terminalHeightFraction)
-                            .coerceAtMost(rootHeight * 0.25f)
-                            .coerceAtLeast(64.dp),
-                        onTerminalDrag = { deltaY ->
-                            terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
-                                .coerceIn(0.14f, 0.52f)
-                        },
-                        onAdjustTerminalHeight = { amount ->
-                            terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
-                        }
-                    )
+                    }
+                    if (split != null && verticalFold) {
+                        VerticalFoldWorkspaceBody(
+                            selectedSection = selectedSection,
+                            split = split,
+                            projectTree = projectTree,
+                            editor = editor,
+                            terminal = terminal,
+                            bellatrix = bellatrix,
+                            lessonInstructions = lessonInstructions,
+                            lessonCoding = lessonCoding,
+                            shortcutToolbar = shortcutToolbar,
+                            terminalVisible = terminalVisible,
+                            onToggleTerminal = { terminalVisible = !terminalVisible },
+                            bellatrixVisible = bellatrixVisible,
+                            onToggleBellatrix = { bellatrixVisible = !bellatrixVisible }
+                        )
+                    } else if (split != null && horizontalFold) {
+                        HorizontalFoldWorkspaceBody(
+                            selectedSection = selectedSection,
+                            hingeGutter = with(density) { split.gapPx.toDp() },
+                            topPaneFraction = split.beforeFraction,
+                            projectTree = projectTree,
+                            editor = editor,
+                            terminal = terminal,
+                            bellatrix = bellatrix,
+                            lessonInstructions = lessonInstructions,
+                            lessonCoding = lessonCoding,
+                            shortcutToolbar = shortcutToolbar,
+                            terminalVisible = terminalVisible,
+                            onToggleTerminal = { terminalVisible = !terminalVisible },
+                            bellatrixVisible = bellatrixVisible,
+                            onToggleBellatrix = { bellatrixVisible = !bellatrixVisible }
+                        )
+                    } else if (isExpanded) {
+                        ExpandedWorkspaceBody(
+                            selectedSection = selectedSection,
+                            projectTreeWidth = projectTreeWidth,
+                            bellatrixWidth = bellatrixWidth,
+                            projectTree = projectTree,
+                            editor = editor,
+                            terminal = terminal,
+                            bellatrix = bellatrix,
+                            lessonInstructions = lessonInstructions,
+                            lessonCoding = lessonCoding,
+                            shortcutToolbar = shortcutToolbar,
+                            terminalVisible = terminalVisible,
+                            onToggleTerminal = { terminalVisible = !terminalVisible },
+                            bellatrixVisible = bellatrixVisible,
+                            onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
+                            hingeGutter = 0.dp,
+                            terminalHeight = (rootHeight * terminalHeightFraction)
+                                .coerceAtMost(rootHeight * 0.48f)
+                                .coerceAtLeast(72.dp),
+                            workspaceWidthPx = widthPx,
+                            onTerminalDrag = { deltaY ->
+                                terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
+                                    .coerceIn(0.14f, 0.52f)
+                            },
+                            onAdjustTerminalHeight = { amount ->
+                                terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
+                            },
+                            onProjectTreeResize = { deltaX ->
+                                projectTreeFraction = (projectTreeFraction + deltaX).coerceIn(0.14f, 0.30f)
+                            },
+                            onBellatrixResize = { deltaX ->
+                                bellatrixFraction = (bellatrixFraction - deltaX).coerceIn(0.18f, 0.35f)
+                            },
+                            lessonInstructionsFraction = lessonInstructionsFraction,
+                            onLessonResize = { deltaX ->
+                                lessonInstructionsFraction = (lessonInstructionsFraction + deltaX).coerceIn(0.30f, 0.70f)
+                            }
+                        )
+                    } else {
+                        CompactWorkspaceBody(
+                            selectedSection = selectedSection,
+                            editor = editor,
+                            terminal = terminal,
+                            bellatrix = bellatrix,
+                            lessonInstructions = lessonInstructions,
+                            lessonCoding = lessonCoding,
+                            shortcutToolbar = shortcutToolbar,
+                            terminalVisible = terminalVisible,
+                            onToggleTerminal = { terminalVisible = !terminalVisible },
+                            bellatrixVisible = bellatrixVisible,
+                            onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
+                            terminalHeight = (rootHeight * terminalHeightFraction)
+                                .coerceAtMost(rootHeight * 0.25f)
+                                .coerceAtLeast(64.dp),
+                            onTerminalDrag = { deltaY ->
+                                terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
+                                    .coerceIn(0.14f, 0.52f)
+                            },
+                            onAdjustTerminalHeight = { amount ->
+                                terminalHeightFraction = (terminalHeightFraction + amount).coerceIn(0.14f, 0.52f)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -705,6 +727,85 @@ private fun LessonCompact(
 }
 
 @Composable
+private fun VerticalFoldWorkspaceBody(
+    selectedSection: WorkspaceSection,
+    split: WorkspaceFoldSplit,
+    projectTree: @Composable () -> Unit,
+    editor: @Composable () -> Unit,
+    terminal: @Composable () -> Unit,
+    bellatrix: @Composable () -> Unit,
+    lessonInstructions: @Composable () -> Unit,
+    lessonCoding: @Composable () -> Unit,
+    shortcutToolbar: @Composable () -> Unit,
+    terminalVisible: Boolean,
+    onToggleTerminal: () -> Unit,
+    bellatrixVisible: Boolean,
+    onToggleBellatrix: () -> Unit
+) {
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            Box(Modifier.padding(8.dp)) {
+                if (selectedSection == WorkspaceSection.LESSON) {
+                    WorkspacePane(
+                        title = "LESSON",
+                        modifier = Modifier.fillMaxSize(),
+                        contentDescription = "Lesson instruction content slot"
+                    ) { lessonInstructions() }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        ShortcutToolbar(shortcutToolbar)
+                        Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+                    }
+                }
+            }
+            Box(Modifier.padding(8.dp)) {
+                if (selectedSection == WorkspaceSection.LESSON) {
+                    WorkspacePane(
+                        title = "CODING",
+                        modifier = Modifier.fillMaxSize(),
+                        contentDescription = "Lesson coding content slot"
+                    ) { lessonCoding() }
+                } else {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkspacePane(
+                            title = "PROJECT TREE",
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentDescription = "Persistent project tree panel"
+                        ) { projectTree() }
+                        if (terminalVisible) {
+                            WorkspacePane(
+                                title = "TERMINAL",
+                                modifier = Modifier.weight(1.5f).fillMaxWidth(),
+                                contentDescription = "Terminal panel",
+                                onToggle = onToggleTerminal
+                            ) { terminal() }
+                        } else {
+                            CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
+                        }
+                        WorkspacePane(
+                            title = "BELLATRIX",
+                            modifier = if (bellatrixVisible) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
+                            contentDescription = "Bellatrix assistant panel",
+                            expanded = bellatrixVisible,
+                            onToggle = onToggleBellatrix
+                        ) { if (bellatrixVisible) bellatrix() }
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val before = measurables[0].measure(Constraints.fixed(split.beforePx, constraints.maxHeight))
+        val after = measurables[1].measure(Constraints.fixed(split.afterPx, constraints.maxHeight))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Physical positions, not start/end; the hinge does not move in RTL.
+            before.place(0, 0)
+            after.place(split.beforePx + split.gapPx, 0)
+        }
+    }
+}
+
+@Composable
 private fun HorizontalFoldWorkspaceBody(
     selectedSection: WorkspaceSection,
     hingeGutter: Dp,
@@ -721,7 +822,7 @@ private fun HorizontalFoldWorkspaceBody(
     bellatrixVisible: Boolean,
     onToggleBellatrix: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(hingeGutter)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(hingeGutter)) {
         if (selectedSection == WorkspaceSection.LESSON) {
             WorkspacePane(
                 title = "LESSON",
@@ -750,7 +851,8 @@ private fun HorizontalFoldWorkspaceBody(
                     WorkspacePane(
                         title = "TERMINAL",
                         modifier = Modifier.weight(0.6f).fillMaxHeight(),
-                        contentDescription = "Terminal panel"
+                        contentDescription = "Terminal panel",
+                        onToggle = onToggleTerminal
                     ) { terminal() }
                 } else {
                     CollapsedPanelButton(
