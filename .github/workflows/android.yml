@@ -233,7 +233,5 @@ jobs:
           KEY_READY: ${{ secrets.FERRUM_APK_SIGNING != '' }}
           CERT_READY: ${{ vars.FERRUM_SIGNING_CERT_SHA256 != '' }}
         run: |
-          printf 'Owner signing secret configured: %s
-' "$KEY_READY"
-          printf 'Public signer pin configured: %s
-' "$CERT_READY"
+          echo "Owner signing secret configured: $KEY_READY"
+          echo "Public signer pin configured: $CERT_READY"
