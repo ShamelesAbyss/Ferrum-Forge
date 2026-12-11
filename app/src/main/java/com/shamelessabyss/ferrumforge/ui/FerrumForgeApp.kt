@@ -118,7 +118,6 @@ import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.editor.selectedRustText
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
