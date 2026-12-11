@@ -1,0 +1,18 @@
+error[E0382]: borrow of moved value: `word`
+ --> example.rs:4:24
+  |
+2 |     let word = String::from("steel");
+  |         ---- move occurs because `word` has type `String`, which does not implement the `Copy` trait
+3 |     let owned = word;
+  |                 ---- value moved here
+4 |     println!("{owned} {word}");
+  |                        ^^^^ value borrowed here after move
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+3 |     let owned = word.clone();
+  |                     ++++++++
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0382`.

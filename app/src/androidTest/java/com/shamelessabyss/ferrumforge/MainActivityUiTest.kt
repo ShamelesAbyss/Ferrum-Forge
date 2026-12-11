@@ -234,6 +234,39 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun academySearchOpensNewLessonAndRequiresACheckedAnswer() {
+        val academy = composeRule.onNodeWithTag("academy-lesson-list")
+        academy.performScrollToNode(hasText("Search lessons"))
+        composeRule.onNodeWithText("Search lessons").performTextInput("checked arithmetic")
+        academy.performScrollToNode(hasText("Checked arithmetic at input boundaries"))
+        composeRule.onNodeWithText("Checked arithmetic at input boundaries").performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("None", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().performClick()
+        composeRule.onNodeWithText("Lesson complete").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun forgeCompletionAndIndentCanBeUndone() {
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        editor.performScrollTo().performTextReplacement("prin")
+        editor.performTextInputSelection(TextRange(4))
+        composeRule.onNodeWithText("Suggest completions").performScrollTo().performClick()
+        composeRule.onNodeWithText("println!", substring = false).performClick()
+        editor.performKeyInput { pressKey(Key.Tab) }
+        composeRule.onNodeWithText("println!    ", substring = false).performScrollTo().assertIsDisplayed()
+        editor.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Z)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.onNodeWithText("println!", substring = false).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun lessonDemoStateSurvivesNavigationAwayAndBack() {
         composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
         composeRule.onNodeWithText("The ownership idea").performClick()

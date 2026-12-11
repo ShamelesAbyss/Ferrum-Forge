@@ -72,7 +72,12 @@ class RustCompilerEndToEndTest {
         awaitVisible("E0308")
         composeRule.onNodeWithText("E0308", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("DIAGNOSTICS / LOCAL OUTPUT").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Go to compiler diagnostic line 1").performClick()
+        composeRule.onNodeWithText("Ask Bellatrix offline").performScrollTo().performClick()
+        composeRule.onNodeWithText("mismatched-types diagnostic", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Hide Bellatrix guidance").performScrollTo().performClick()
+        composeRule.onNodeWithText("mismatched-types diagnostic", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Go to compiler diagnostic line 1").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Write Rust source").fetchSemanticsNodes().isNotEmpty()
         }

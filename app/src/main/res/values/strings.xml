@@ -1,4 +1,16 @@
 <resources>
     <string name="app_name">Ferrum Forge</string>
     <string name="app_tagline">Learn. Write. Practice. Create.</string>
+    <string name="compiler_label_error">Error</string>
+    <string name="compiler_diagnostic_summary">%1$s: %2$s</string>
+    <string name="compiler_diagnostic_jump">Go to compiler diagnostic line %1$d</string>
+    <string name="compiler_diagnostic_expanded">Expanded</string>
+    <string name="compiler_diagnostic_collapsed">Collapsed</string>
+    <string name="compiler_diagnostics_more">More errors are available in the compiler details.</string>
+    <string name="compiler_details_show">Show compiler details</string>
+    <string name="compiler_details_hide">Hide compiler details</string>
+    <string name="compiler_guidance_show">Ask Bellatrix offline</string>
+    <string name="compiler_guidance_hide">Hide Bellatrix guidance</string>
+    <string name="compiler_guidance_step">Try this: %1$s</string>
+    <string name="compiler_guidance_note">Curated guidance runs on this device and does not change your code.</string>
 </resources>

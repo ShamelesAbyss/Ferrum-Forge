@@ -165,4 +165,86 @@ class RustEditorBehaviorTest {
         assertEquals(incoming, applyRustEditorInput(previous, incoming))
     }
 
+    @Test
+    fun distinguishesRawIdentifiersLifetimesAndNotEqualsFromRealKeywordsAndMacros() {
+        val source = "let r#match = anything!=0; 'static 'loop: println!(r#type);"
+        val highlighted = RustSyntax.tokens(source).map { source.substring(it.start, it.end) to it.kind }
+        assertEquals(listOf("let" to RustTokenKind.KEYWORD, "0" to RustTokenKind.NUMBER, "println!" to RustTokenKind.MACRO), highlighted)
+    }
+
+    @Test
+    fun numericRangesExponentsAndSuffixesDoNotSwallowOperatorsOrMethodNames() {
+        val source = "0xF0_u32 0b1010u8 1..=2 1.5e-4f64 2E+9 1.foo() 7."
+        val numbers = RustSyntax.tokens(source).filter { it.kind == RustTokenKind.NUMBER }
+        assertEquals(listOf("0xF0_u32", "0b1010u8", "1", "2", "1.5e-4f64", "2E+9", "1", "7."), numbers.map { source.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun honorsByteAndMultilineStringsNestedCommentAndSupplementaryIdentifierOffsets() {
+        val source = "let \uD801\uDC00fn = b'\\x41'; \"hi\nfn let\"; /* A /* fn */ B */ let"
+        val highlights = RustSyntax.tokens(source).map { source.substring(it.start, it.end) }
+        assertEquals(listOf("let", "b'\\x41'", "\"hi\nfn let\"", "/* A /* fn */ B */", "let"), highlights)
+    }
+
+    @Test
+    fun openingDelimiterOnlyPairsOutsideCommentsStringsAndRawStringPrefixes() {
+        assertEquals("// hello {", typeAt("// hello ", 9, '{').text)
+        assertEquals("/* inner ( comment */", typeAt("/* inner  comment */", 9, '(').text)
+        assertEquals("\"a{b\"", typeAt("\"ab\"", 2, '{').text)
+        assertEquals("r##\"", typeAt("r##", 3, '"').text)
+        assertEquals("(())", typeAt("()", 1, '(').text)
+        assertEquals("(name", typeAt("name", 0, '(').text)
+    }
+
+    @Test
+    fun closingDelimiterMovesCaretWithoutChangingSourceAndKeepsEscapedQuotes() {
+        val closed = typeAt("()", 1, ')')
+        assertEquals("()", closed.text)
+        assertEquals(TextRange(2), closed.selection)
+        assertEquals("\"hi\"", typeAt("\"hi\"", 3, '"').text)
+        assertEquals("\"hi\\\"\"", typeAt("\"hi\\\"", 4, '"').text)
+        assertEquals("// ))", typeAt("// )", 3, ')').text)
+    }
+
+    @Test
+    fun enterInsideStringDoesNotAlterLiteralContentAndCommentBraceDoesNotIndent() {
+        assertEquals("    r#\"{\n\"#", typeAt("    r#\"{\"#", 8, '\n').text)
+        assertEquals("    // {\n    ", typeAt("    // {", 8, '\n').text)
+        assertEquals("    \"x\n y\"", typeAt("    \"x y\"", 6, '\n').text)
+    }
+
+    @Test
+    fun enterSkipsExistingInnerSpacesAndPreservesCrLfAndTabIndent() {
+        val source = "mod x {\r\n\tfn main() {  }\r\n}"
+        val cursor = source.indexOf("{  }") + 1
+        val next = typeAt(source, cursor, '\n')
+        assertEquals("mod x {\r\n\tfn main() {\r\n\t    \r\n\t}\r\n}", next.text)
+        assertEquals(TextRange("mod x {\r\n\tfn main() {\r\n\t    ".length), next.selection)
+    }
+
+    @Test
+    fun indentAndOutdentMultipleLinesKeepReversedSelectionAndIgnoreUnselectedNextLine() {
+        val first = TextFieldValue("first\nsecond\nthird", TextRange(13, 0))
+        val indented = indentRustSelection(first, outdent = false)
+        assertEquals("    first\n    second\nthird", indented.text)
+        assertEquals(TextRange(21, 4), indented.selection)
+        val restored = indentRustSelection(indented, outdent = true)
+        assertEquals(first.text, restored.text)
+        assertEquals(first.selection, restored.selection)
+    }
+
+    @Test
+    fun outdentMixedIndentSaturatesCaretAndSoftTabPreservesComposition() {
+        assertEquals(TextFieldValue("abc", TextRange(0)), indentRustSelection(TextFieldValue("  abc", TextRange(1)), outdent = true))
+        assertEquals(TextFieldValue("    abc", TextRange(4)), indentRustSelection(TextFieldValue("abc", TextRange(0)), outdent = false))
+        val composing = TextFieldValue("abc", TextRange(1), TextRange(0, 1))
+        assertEquals(composing, indentRustSelection(composing, outdent = false))
+    }
+
+    private fun typeAt(source: String, offset: Int, char: Char): TextFieldValue =
+        applyRustEditorInput(
+            TextFieldValue(source, TextRange(offset)),
+            TextFieldValue(source.replaceRange(offset, offset, char.toString()), TextRange(offset + 1))
+        )
+
 }

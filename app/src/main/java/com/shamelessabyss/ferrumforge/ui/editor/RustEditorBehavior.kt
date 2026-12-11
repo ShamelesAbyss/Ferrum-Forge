@@ -2,13 +2,13 @@ package com.shamelessabyss.ferrumforge.ui.editor
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.withStyle
 
 internal enum class RustTokenKind {
     KEYWORD,
@@ -26,7 +26,7 @@ internal object RustSyntax {
         "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
         "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
         "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
-        "trait", "true", "type", "unsafe", "use", "where", "while"
+        "trait", "true", "type", "union", "unsafe", "use", "where", "while"
     )
     private val primitiveTypes = setOf(
         "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize", "str",
@@ -37,6 +37,9 @@ internal object RustSyntax {
         val result = mutableListOf<RustToken>()
         var index = 0
         while (index < source.length) {
+            // Literal lookahead is evaluated once and advances past all of its contents.
+            val literalEnd = rawStringEnd(source, index) ?: quotedStringEnd(source, index)
+                ?: characterEnd(source, index)
             when {
                 source.startsWith("//", index) -> {
                     val end = source.indexOf('\n', index).let { if (it < 0) source.length else it }
@@ -48,45 +51,53 @@ internal object RustSyntax {
                     result += RustToken(index, end, RustTokenKind.COMMENT)
                     index = end
                 }
-                rawStringEnd(source, index) != null -> {
-                    val end = rawStringEnd(source, index)!!
-                    result += RustToken(index, end, RustTokenKind.STRING)
-                    index = end
+                literalEnd != null -> {
+                    result += RustToken(index, literalEnd, RustTokenKind.STRING)
+                    index = literalEnd
                 }
-                quotedStringEnd(source, index) != null -> {
-                    val end = quotedStringEnd(source, index)!!
-                    result += RustToken(index, end, RustTokenKind.STRING)
-                    index = end
-                }
-                characterEnd(source, index) != null -> {
-                    val end = characterEnd(source, index)!!
-                    result += RustToken(index, end, RustTokenKind.STRING)
-                    index = end
-                }
-                source[index].isDigit() -> {
+                source[index] in '0'..'9' -> {
                     val end = numberEnd(source, index)
                     result += RustToken(index, end, RustTokenKind.NUMBER)
                     index = end
                 }
-                source[index].isLetter() || source[index] == '_' -> {
-                    var end = index + 1
-                    while (end < source.length && (source[end].isLetterOrDigit() || source[end] == '_')) end++
+                source.startsWith("r#", index) && identifierStartAt(source, index + 2) -> {
+                    index = identifierEnd(source, index + 2)
+                }
+                source[index] == '\'' && identifierStartAt(source, index + 1) -> {
+                    // Lifetimes and labels are identifiers, including 'static and '_.
+                    index = identifierEnd(source, index + 1)
+                }
+                identifierStartAt(source, index) -> {
+                    val end = identifierEnd(source, index)
+                    val macro = source.getOrNull(end) == '!' && source.getOrNull(end + 1) != '='
+                    val identifier = source.substring(index, end)
                     val kind = when {
-                        end < source.length && source[end] == '!' -> RustTokenKind.MACRO
-                        source.substring(index, end) in keywords -> RustTokenKind.KEYWORD
-                        source.substring(index, end) in primitiveTypes -> RustTokenKind.TYPE
+                        macro -> RustTokenKind.MACRO
+                        identifier in keywords -> RustTokenKind.KEYWORD
+                        identifier in primitiveTypes -> RustTokenKind.TYPE
                         else -> null
                     }
-                    if (kind != null) {
-                        val tokenEnd = if (kind == RustTokenKind.MACRO) end + 1 else end
-                        result += RustToken(index, tokenEnd, kind)
-                    }
-                    index = end
+                    if (kind != null) result += RustToken(index, if (macro) end + 1 else end, kind)
+                    index = if (macro) end + 1 else end
                 }
-                else -> index++
+                else -> index += Character.charCount(source.codePointAt(index))
             }
         }
         return result
+    }
+
+    // Kotlin strings use UTF-16 offsets, matching Compose. Walk supplementary identifiers by code point.
+    private fun identifierStartAt(source: String, index: Int): Boolean =
+        index in source.indices && (source[index] == '_' || Character.isUnicodeIdentifierStart(source.codePointAt(index)))
+
+    private fun identifierEnd(source: String, start: Int): Int {
+        var index = start
+        while (index < source.length) {
+            val cp = source.codePointAt(index)
+            if (!(Character.isUnicodeIdentifierPart(cp) && !Character.isIdentifierIgnorable(cp))) break
+            index += Character.charCount(cp)
+        }
+        return index
     }
 
     private fun blockCommentEnd(source: String, start: Int): Int {
@@ -139,7 +150,6 @@ internal object RustSyntax {
             when (source[index]) {
                 '\\' -> index = (index + 2).coerceAtMost(source.length)
                 '"' -> return index + 1
-                '\n', '\r' -> return null
                 else -> index++
             }
         }
@@ -147,9 +157,10 @@ internal object RustSyntax {
     }
 
     private fun characterEnd(source: String, start: Int): Int? {
-        if (start >= source.length || source[start] != '\'' || start + 2 >= source.length) return null
-        if (source[start + 1] == '\\') {
-            var index = start + 2
+        val quote = if (source.getOrNull(start) == 'b' && source.getOrNull(start + 1) == '\'') start + 1 else start
+        if (quote >= source.length || source[quote] != '\'' || quote + 2 >= source.length) return null
+        if (source[quote + 1] == '\\') {
+            var index = quote + 2
             if (index >= source.length || source[index] == '\n' || source[index] == '\r') return null
             if (source[index] == 'u' && index + 1 < source.length && source[index + 1] == '{') {
                 index += 2
@@ -162,24 +173,48 @@ internal object RustSyntax {
             }
             return if (index < source.length && source[index] == '\'') index + 1 else null
         }
-        val close = if (Character.isHighSurrogate(source[start + 1]) && start + 3 < source.length) start + 3 else start + 2
+        if (source[quote + 1] == '\'' || source[quote + 1] == '\n' || source[quote + 1] == '\r') return null
+        val close = if (Character.isHighSurrogate(source[quote + 1]) && quote + 3 < source.length) quote + 3 else quote + 2
         return if (close < source.length && source[close] == '\'') close + 1 else null
     }
 
     private fun numberEnd(source: String, start: Int): Int {
-        var index = start + 1
-        while (index < source.length) {
-            val ch = source[index]
-            if (ch.isLetterOrDigit() || ch == '_') {
-                index++
-            } else if (ch == '.' && index + 1 < source.length && source[index + 1].isDigit()) {
-                index++
-            } else {
-                break
+        val radix = if (source[start] == '0') when (source.getOrNull(start + 1)) {
+            'x' -> 16
+            'o' -> 8
+            'b' -> 2
+            else -> 10
+        } else 10
+        fun scanDigits(from: Int, base: Int): Int {
+            var end = from
+            while (end < source.length && (source[end] == '_' || source[end].isAsciiDigitIn(base))) end++
+            return end
+        }
+        var end = scanDigits(if (radix == 10) start else start + 2, radix)
+        if (radix == 10) {
+            // A decimal point is not part of a range or method/field access.
+            if (source.getOrNull(end) == '.' && source.getOrNull(end + 1) != '.' &&
+                !identifierStartAt(source, end + 1)
+            ) {
+                end = scanDigits(end + 1, 10)
+            }
+            if (source.getOrNull(end) == 'e' || source.getOrNull(end) == 'E') {
+                var digits = end + 1
+                if (source.getOrNull(digits) == '+' || source.getOrNull(digits) == '-') digits++
+                val exponentEnd = scanDigits(digits, 10)
+                if ((digits until exponentEnd).any { source[it] in '0'..'9' }) end = exponentEnd
             }
         }
-        return index
+        // Include an attached suffix (also lets an unfinished literal retain one span).
+        return if (identifierStartAt(source, end)) identifierEnd(source, end) else end
     }
+
+    private fun Char.isAsciiDigitIn(radix: Int): Boolean = when (this) {
+        in '0'..'9' -> this - '0' < radix
+        in 'a'..'f', in 'A'..'F' -> radix == 16
+        else -> false
+    }
+
 }
 
 internal data class RustSyntaxPalette(
@@ -204,10 +239,18 @@ internal data class RustSyntaxPalette(
 }
 
 internal class RustSyntaxVisualTransformation(private val palette: RustSyntaxPalette) : VisualTransformation {
+    // Cursor moves can call filter again without changing source. Retain only the current tokenization.
+    private var cachedSource: String? = null
+    private var cachedTokens: List<RustToken> = emptyList()
+
     override fun filter(text: AnnotatedString): TransformedText {
+        if (cachedSource != text.text) {
+            cachedTokens = RustSyntax.tokens(text.text)
+            cachedSource = text.text
+        }
         val highlighted = buildAnnotatedString {
             append(text)
-            RustSyntax.tokens(text.text).forEach { token ->
+            cachedTokens.forEach { token ->
                 addStyle(palette.style(token.kind), token.start, token.end)
             }
         }
@@ -216,44 +259,130 @@ internal class RustSyntaxVisualTransformation(private val palette: RustSyntaxPal
 }
 
 internal fun applyRustEditorInput(previous: TextFieldValue, incoming: TextFieldValue): TextFieldValue {
-    if (incoming.composition != null || !previous.selection.collapsed) return incoming
+    if (previous.composition != null || incoming.composition != null ||
+        !previous.selection.collapsed || !incoming.selection.collapsed
+    ) return incoming
+    val source = previous.text
     val cursor = previous.selection.start
-    if (cursor !in 0..previous.text.length || incoming.text.length != previous.text.length + 1) return incoming
-    if (!incoming.text.startsWith(previous.text.substring(0, cursor)) ||
-        !incoming.text.regionMatches(cursor + 1, previous.text, cursor, previous.text.length - cursor)
+    if (cursor !in 0..source.length || incoming.text.length != source.length + 1 ||
+        incoming.selection.start != cursor + 1 ||
+        !incoming.text.regionMatches(0, source, 0, cursor) ||
+        !incoming.text.regionMatches(cursor + 1, source, cursor, source.length - cursor)
     ) return incoming
 
     val typed = incoming.text[cursor]
-    val closing = when (typed) {
-        '(' -> ')'
-        '[' -> ']'
-        '{' -> '}'
-        '"' -> '"'
-        else -> null
-    }
-    if (closing != null) {
-        val updated = previous.text.substring(0, cursor) + typed + closing + previous.text.substring(cursor)
-        return TextFieldValue(updated, androidx.compose.ui.text.TextRange(cursor + 1))
-    }
-    if (typed != '\n') return incoming
+    if (typed !in "()[]{}\"\n") return incoming
+    val context = editorContext(source, cursor)
+    val next = source.getOrNull(cursor)
+    if (typed == next &&
+        ((typed in ")]}" && context == null) ||
+            (typed == '"' && context == RustTokenKind.STRING && endsOrdinaryStringAt(source, cursor)))
+    ) return previous.copy(selection = TextRange(cursor + 1))
 
-    val lineStart = previous.text.lastIndexOf('\n', cursor - 1).let { it + 1 }
-    val currentLinePrefix = previous.text.substring(lineStart, cursor)
-    val baseIndent = currentLinePrefix.takeWhile { it == ' ' || it == '\t' }
-    val preceding = currentLinePrefix.trimEnd().lastOrNull()
-    val expectedClose = when (preceding) {
-        '(' -> ')'
-        '[' -> ']'
-        '{' -> '}'
-        else -> null
+    if (typed == '\n') {
+        // Whitespace is string data, including in a multiline raw or normal string.
+        if (context == RustTokenKind.STRING) return incoming
+        val line = source.lastIndexOf('\n', cursor - 1) + 1
+        val prefix = source.substring(line, cursor)
+        val baseIndent = prefix.takeWhile { it == ' ' || it == '\t' }
+        val open = prefix.indexOfLast { !it.isWhitespace() }.takeIf { it >= 0 }?.plus(line)
+        val close = if (context == null && open != null && editorContext(source, open) == null) {
+            pairedDelimiter(source[open])?.takeUnless { it == '"' }
+        } else null
+        val afterSpace = (cursor until source.length).firstOrNull { source[it] != ' ' && source[it] != '\t' }
+            ?: source.length
+        val betweenPair = close != null && source.getOrNull(afterSpace) == close
+        val indent = baseIndent + if (close != null) RUST_INDENT else ""
+        val newline = if (source.getOrNull(cursor) == '\r' || '\r' in source && "\r\n" in source) "\r\n" else "\n"
+        val inner = newline + indent
+        val inserted = if (betweenPair) inner + newline + baseIndent else inner
+        val updated = source.replaceRange(cursor, if (betweenPair) afterSpace else cursor, inserted)
+        return TextFieldValue(updated, TextRange(cursor + inner.length))
     }
-    val remaining = previous.text.substring(cursor).dropWhile { it == ' ' || it == '\t' }
-    val betweenPair = expectedClose != null && remaining.startsWith(expectedClose)
-    val extraIndent = if (expectedClose == null) "" else "    "
-    val inserted = if (betweenPair) "\n$baseIndent$extraIndent\n$baseIndent" else "\n$baseIndent$extraIndent"
-    val updated = previous.text.substring(0, cursor) + inserted + previous.text.substring(cursor)
-    val newCursor = if (betweenPair) cursor + 1 + baseIndent.length + extraIndent.length else cursor + inserted.length
-    return TextFieldValue(updated, androidx.compose.ui.text.TextRange(newCursor))
+
+    if (context != null) return incoming
+    val close = pairedDelimiter(typed) ?: return incoming
+    // Don't insert another pair immediately before an existing token or identifier.
+    if (next != null && !next.isWhitespace() && next !in ",;)]}") return incoming
+    // A raw string must be closed with the same hash count; leave both delimiters to the user.
+    if (typed == '"' && hasRawStringPrefix(source, cursor)) return incoming
+    val updated = source.replaceRange(cursor, cursor, "$typed$close")
+    return TextFieldValue(updated, TextRange(cursor + 1))
+}
+
+private const val RUST_INDENT = "    "
+
+private fun pairedDelimiter(open: Char): Char? = when (open) {
+    '(' -> ')'
+    '[' -> ']'
+    '{' -> '}'
+    '"' -> '"'
+    else -> null
+}
+
+private fun editorContext(source: String, offset: Int): RustTokenKind? {
+    fun List<RustToken>.contextAtOffset() = lastOrNull {
+        it.start < offset && offset < it.end && (it.kind == RustTokenKind.STRING || it.kind == RustTokenKind.COMMENT)
+    }?.kind
+    // Check both complete input (e.g. character literals) and the prefix with a sentinel
+    // (e.g. typing at the end of an unterminated quote or a // comment).
+    return RustSyntax.tokens(source).contextAtOffset()
+        ?: RustSyntax.tokens(source.substring(0, offset) + " ").contextAtOffset()
+}
+
+private fun endsOrdinaryStringAt(source: String, offset: Int): Boolean {
+    val token = RustSyntax.tokens(source).lastOrNull {
+        it.kind == RustTokenKind.STRING && it.start < offset && it.end == offset + 1
+    } ?: return false
+    val openingQuote = if (source[token.start] == 'b' || source[token.start] == 'c') token.start + 1 else token.start
+    if (source[openingQuote] != '"') return false
+    var backslashes = 0
+    var index = offset - 1
+    while (index >= openingQuote && source[index] == '\\') { backslashes++; index-- }
+    return backslashes % 2 == 0
+}
+
+private fun hasRawStringPrefix(source: String, cursor: Int): Boolean {
+    var start = cursor
+    while (source.getOrNull(start - 1) == '#') start--
+    if (source.getOrNull(start - 1) != 'r') return false
+    val prefix = if (source.getOrNull(start - 2) == 'b' || source.getOrNull(start - 2) == 'c') start - 2 else start - 1
+    if (source.getOrNull(prefix - 1)?.let { it.isLetterOrDigit() || it == '_' } == true) return false
+    return true
+}
+
+/** Indent selected Rust lines, or insert a soft tab at the caret. Shift+Tab removes one indent. */
+internal fun indentRustSelection(value: TextFieldValue, outdent: Boolean): TextFieldValue {
+    if (value.composition != null) return value
+    if (value.selection.collapsed && !outdent) {
+        return insertRustSnippet(value, RustEditorSnippet("Tab", RUST_INDENT))
+    }
+    val source = value.text
+    val selection = value.selection
+    val starts = mutableListOf(source.lastIndexOf('\n', selection.min - 1) + 1)
+    while (true) {
+        val lineEnd = source.indexOf('\n', starts.last())
+        if (lineEnd < 0 || lineEnd + 1 >= selection.max) break
+        starts += lineEnd + 1
+    }
+
+    val edits = starts.mapNotNull { start ->
+        if (!outdent) return@mapNotNull start to RUST_INDENT.length
+        val remove = if (source.getOrNull(start) == '\t') 1 else {
+            (start until (start + RUST_INDENT.length).coerceAtMost(source.length))
+                .takeWhile { source[it] == ' ' }.size
+        }
+        if (remove == 0) null else start to -remove
+    }
+    if (edits.isEmpty()) return value
+    val updated = StringBuilder(source)
+    edits.asReversed().forEach { (start, delta) ->
+        if (delta > 0) updated.insert(start, RUST_INDENT) else updated.delete(start, start - delta)
+    }
+    fun map(offset: Int): Int = offset + edits.sumOf { (start, delta) ->
+        if (offset < start) 0 else if (delta > 0) delta else maxOf(delta, start - offset)
+    }
+    return TextFieldValue(updated.toString(), TextRange(map(selection.start), map(selection.end)))
 }
 
 internal data class RustSearchMatch(val start: Int, val end: Int)
@@ -303,4 +432,37 @@ internal fun selectedRustText(value: TextFieldValue, maxLength: Int = Int.MAX_VA
     val start = value.selection.min.coerceIn(0, value.text.length)
     val end = value.selection.max.coerceIn(start, value.text.length)
     return if (end > start && end - start <= maxLength) value.text.substring(start, end) else null
+}
+
+private val completionTerms = listOf(
+    "assert!", "assert_eq!", "async", "break", "checked_add", "const", "continue",
+    "derive", "eprintln!", "enum", "extend", "for", "format!", "impl",
+    "iter", "let", "loop", "match", "mod", "move", "mut", "None", "Option", "println!",
+    "pub", "Result", "return", "Some", "String", "struct", "trait", "type", "unwrap_or",
+    "use", "Vec", "where", "while"
+)
+
+internal data class RustCompletion(val prefixStart: Int, val caret: Int, val term: String) {
+    fun apply(value: TextFieldValue): TextFieldValue {
+        if (value.selection != TextRange(caret) || value.composition != null ||
+            prefixStart !in 0 until caret || caret > value.text.length ||
+            !term.startsWith(value.text.substring(prefixStart, caret))) return value
+        return TextFieldValue(value.text.replaceRange(prefixStart, caret, term),
+            TextRange(prefixStart + term.length))
+    }
+}
+
+/** Keyword/library spelling help, not a language server, type checker or compiler. */
+internal fun rustCompletions(value: TextFieldValue): List<RustCompletion> {
+    val source = value.text
+    val caret = value.selection.end
+    if (!value.selection.collapsed || value.composition != null || caret !in 2..source.length) return emptyList()
+    if (source.getOrNull(caret)?.let { it.isLetterOrDigit() || it in "_!" || it.isSurrogate() } == true) return emptyList()
+    var start = caret
+    while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
+    if (caret - start !in 2..18 || source.getOrNull(start - 1)?.let { it in "#'." || it.isSurrogate() } == true) return emptyList()
+    val prefix = source.substring(start, caret)
+    val matches = completionTerms.filter { it.length > prefix.length && it.startsWith(prefix) }.take(4)
+    if (matches.isEmpty() || editorContext(source, caret) != null) return emptyList()
+    return matches.map { RustCompletion(start, caret, it) }
 }
