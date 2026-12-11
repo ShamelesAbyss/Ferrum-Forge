@@ -34,7 +34,7 @@ unset FERRUM_APK_SIGNING
 "$tool/zipalign" -P 16 -f 4 "$input" "$p/aligned.apk"
 mkdir -- "$out"
 apk="$out/Ferrum-Forge-v1.0.0-Ignition.apk"
-"$tool/apksigner" sign --ks "$p/key.p12" --ks-type PKCS12 --ks-key-alias "$(cat "$p/key-alias")" \
+"$tool/apksigner" sign --alignment-preserved true --ks "$p/key.p12" --ks-type PKCS12 --ks-key-alias "$(cat "$p/key-alias")" \
   --ks-pass "file:$p/store-pass" --key-pass "file:$p/key-pass" --v4-signing-enabled false \
   --out "$apk" "$p/aligned.apk"
 "$tool/apksigner" verify --verbose --print-certs "$apk" >"$p/signature.txt"

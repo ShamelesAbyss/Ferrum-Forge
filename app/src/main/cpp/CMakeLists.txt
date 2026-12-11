@@ -67,3 +67,14 @@ target_link_options(ferrum_wasi PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,com
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(ferrum_wasi PRIVATE -O2 -fvisibility=hidden)
 endif()
+
+# Strip host paths from Clang debug info and macro expansions so stripped
+# native build IDs do not leak or depend on the checkout location.
+foreach(target ferrum_wamr ferrum_wasi)
+    target_compile_options(${target} PRIVATE
+        "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=/src/ferrum"
+        "-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=/build/ferrum"
+        "-ffile-prefix-map=${CMAKE_SYSROOT}=/android-sysroot"
+        "-ffile-prefix-map=${WAMR_ROOT_DIR}=/src/wamr"
+    )
+endforeach()
