@@ -22,7 +22,12 @@ candidate branch, signing identity, Ignition, original art, and memorial unchang
   numbers more accurately. Tab/Shift+Tab indent and outdent; Esc lets a
   keyboard user leave the editor. Ctrl+Space or the completion button opens a
   limited keyword/library-name list, not semantic autocomplete. Suggestions
-  are explicit edits in the existing per-file undo history.
+  are explicit edits in each file's undo history.
+- Switching between recent project tabs retains cursor/selection and undo/redo
+  independently. Session history is only in memory, with a count and size cap.
+  Reopen uses the saved file text as the source of truth and discards any
+  cached history if that file has changed. Undo history does not survive
+  an app restart.
 - Bellatrix can explain actual compiler diagnostics next to the original
   details, or give a contextual hint for selected Rust. On the Bellatrix page
   the existing mascot briefly moves and the answer is announced to assistive

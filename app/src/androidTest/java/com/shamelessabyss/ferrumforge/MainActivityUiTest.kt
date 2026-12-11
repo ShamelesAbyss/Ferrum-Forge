@@ -200,10 +200,18 @@ class MainActivityUiTest {
                 assertEquals(expectedSource, composeRule.onNodeWithText("Write Rust source")
                     .fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             }
+            val editor = composeRule.onNodeWithText("Write Rust source")
+            editor.performTextInputSelection(TextRange(3))
             selectTab("Open tab src/main.rs", originalSource)
+            composeRule.onNodeWithText("Undo", substring = false).performScrollTo().assertIsNotEnabled()
             selectTab("Open tab src/notes.rs", addedSource)
+            assertEquals(TextRange(3), editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            composeRule.onNodeWithText("Undo", substring = false).performScrollTo().performClick()
+            assertEquals("", editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            composeRule.onNodeWithText("Redo", substring = false).performScrollTo().performClick()
+            assertEquals(addedSource, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             assertEquals(originalSource, originalFile.readText())
-            assertEquals(addedSource, addedFile.readText())
+            composeRule.waitUntil(timeoutMillis = 10_000) { addedFile.readText() == addedSource }
         } finally {
             project.deleteRecursively()
         }

@@ -58,11 +58,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -132,6 +133,8 @@ import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
+import com.shamelessabyss.ferrumforge.ui.editor.EditorFileKey
+import com.shamelessabyss.ferrumforge.ui.editor.EditorSessions
 import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.indentRustSelection
 import com.shamelessabyss.ferrumforge.ui.editor.rustCompletions
@@ -196,6 +199,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
     var draftLoadAttempt by rememberSaveable { mutableIntStateOf(0) }
     val routeStateHolder = rememberSaveableStateHolder()
+    val editorSessions = remember { EditorSessions() }
     LaunchedEffect(context, draftLoadAttempt) {
         if (!draftLoaded) {
             if (activeProjectFolder == null && editorText == STARTER_SOURCE) {
@@ -375,6 +379,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ForgeRoute.FORGE -> ForgePage(
                             context = context,
                             editorText = editorText,
+                            editorSessions = editorSessions,
                             projectFolder = activeProjectFolder,
                             projectFile = activeProjectFile,
                             isFileSwitching = projectFileSwitching,
@@ -639,6 +644,7 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
 private fun ForgePage(
     context: Context,
     editorText: String,
+    editorSessions: EditorSessions,
     projectFolder: String?,
     projectFile: String,
     isFileSwitching: Boolean,
@@ -661,11 +667,14 @@ private fun ForgePage(
     // full text buffer in Android's saved-state transaction.
     var selectionStart by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
     var selectionEnd by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
-    var editorValue by remember(projectFolder, projectFile) {
-        mutableStateOf(TextFieldValue(editorText, TextRange(
-            selectionStart.coerceIn(0, editorText.length),
-            selectionEnd.coerceIn(0, editorText.length)
-        )))
+    val fileKey = EditorFileKey(projectFolder, projectFile)
+    val editorSession = remember(fileKey) {
+        editorSessions.load(fileKey, editorText, TextRange(selectionStart, selectionEnd))
+    }
+    val editorValue = editorSession.value
+    SideEffect { editorSessions.keep(fileKey, editorSession) }
+    DisposableEffect(editorSession) {
+        onDispose { editorSession.discardComposition() }
     }
     LaunchedEffect(editorValue.selection) {
         selectionStart = editorValue.selection.start
@@ -677,19 +686,10 @@ private fun ForgePage(
     var editorFontSize by rememberSaveable(projectFolder) { mutableIntStateOf(14) }
     var shortcutSaveStatus by rememberSaveable(projectFolder) { mutableStateOf("") }
     var editorLimitError by remember(projectFolder, projectFile) { mutableStateOf(false) }
-    fun rememberEdit(history: MutableList<TextFieldValue>, value: TextFieldValue) {
-        history.add(value)
-        var total = history.sumOf { it.text.length }
-        while (history.size > 100 || total > 1024 * 1024) {
-            total -= history.removeAt(0).text.length
-        }
-    }
     var selectionExplanationSource by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     var selectionExplanationText by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     val searchFocusRequester = remember(projectFolder) { FocusRequester() }
     val editorFocusRequester = remember(projectFolder, projectFile) { FocusRequester() }
-    val undoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
-    val redoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
     val editorScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
@@ -714,43 +714,32 @@ private fun ForgePage(
         )
     }
     LaunchedEffect(editorText) {
-        if (editorValue.text != editorText) {
-            editorValue = TextFieldValue(editorText)
-            undoStack.clear()
-            redoStack.clear()
-        }
+        editorSession.syncSource(editorText)
     }
     LaunchedEffect(searchVisible) {
         if (searchVisible) searchFocusRequester.requestFocus()
     }
     fun applyEditorValue(updated: TextFieldValue) {
-        if (isFileSwitching) return
-        if (updated.text != editorValue.text) {
-            if (!sourceFitsEditor(updated.text)) {
-                editorLimitError = true
-                return
-            }
-            editorLimitError = false
-            rememberEdit(undoStack, editorValue)
-            redoStack.clear()
+        if (isFileSwitching || !isDraftReady) return
+        if (updated.text != editorSession.value.text && !sourceFitsEditor(updated.text)) {
+            editorLimitError = true
+            return
         }
-        editorValue = updated
-        onEditorChange(updated.text)
+        val changed = updated.text != editorSession.value.text
+        if (changed) editorLimitError = false
+        editorSession.edit(updated)
+        if (changed) onEditorChange(updated.text)
     }
     fun undoEditorChange() {
-        if (isFileSwitching || undoStack.isEmpty()) return
-        rememberEdit(redoStack, editorValue)
+        if (isFileSwitching || !isDraftReady) return
+        val previous = editorSession.undo() ?: return
         editorLimitError = false
-        val previous = undoStack.removeAt(undoStack.lastIndex)
-        editorValue = previous
         onEditorChange(previous.text)
     }
     fun redoEditorChange() {
-        if (isFileSwitching || redoStack.isEmpty()) return
-        rememberEdit(undoStack, editorValue)
+        if (isFileSwitching || !isDraftReady) return
+        val next = editorSession.redo() ?: return
         editorLimitError = false
-        val next = redoStack.removeAt(redoStack.lastIndex)
-        editorValue = next
         onEditorChange(next.text)
     }
     fun replaceCurrentMatch() {
@@ -779,13 +768,13 @@ private fun ForgePage(
             editorValue.selection.max,
             forward
         ) ?: return
-        editorValue = editorValue.copy(selection = TextRange(match.start, match.end), composition = null)
+        editorSession.edit(editorValue.copy(selection = TextRange(match.start, match.end), composition = null))
     }
     fun navigateToDiagnosticLine(lineNumber: Int) {
         val lines = editorValue.text.split('\n')
         val targetLine = (lineNumber - 1).coerceIn(0, lines.lastIndex)
         val offset = lines.take(targetLine).sumOf { it.length + 1 }.coerceIn(0, editorValue.text.length)
-        editorValue = editorValue.copy(selection = TextRange(offset), composition = null)
+        editorSession.edit(editorValue.copy(selection = TextRange(offset), composition = null))
         editorFocusRequester.requestFocus()
     }
     LaunchedEffect(pendingDiagnosticLine, projectFolder, projectFile) {
@@ -990,8 +979,8 @@ private fun ForgePage(
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { undoEditorChange() }, enabled = undoStack.isNotEmpty()) { Text("Undo") }
-                    TextButton(onClick = { redoEditorChange() }, enabled = redoStack.isNotEmpty()) { Text("Redo") }
+                    TextButton(onClick = { undoEditorChange() }, enabled = editorSession.canUndo && isDraftReady && !isFileSwitching) { Text("Undo") }
+                    TextButton(onClick = { redoEditorChange() }, enabled = editorSession.canRedo && isDraftReady && !isFileSwitching) { Text("Redo") }
                     Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (shortcutSaveStatus.isNotEmpty()) {
