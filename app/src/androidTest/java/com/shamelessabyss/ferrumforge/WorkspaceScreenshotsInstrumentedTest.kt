@@ -3,6 +3,9 @@ package com.shamelessabyss.ferrumforge
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -54,7 +57,8 @@ class WorkspaceScreenshotsInstrumentedTest {
         capture(outputDirectory, "projects-compact.png")
 
         composeRule.onNodeWithText("Academy").performClick()
-        composeRule.onNodeWithText("The ownership idea").performScrollTo().performClick()
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
+        composeRule.onNodeWithText("The ownership idea").performClick()
         composeRule.onNodeWithText("Open example in Forge").performScrollTo().performClick()
         try {
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE

@@ -1,5 +1,8 @@
 package com.shamelessabyss.ferrumforge
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assertIsDisplayed
@@ -90,7 +93,8 @@ class MainActivityUiTest {
     @Test
     fun libraryShowsBundledOriginalAndWamrLicenseTextsOffline() {
         composeRule.onNodeWithText("Library").performClick()
-        composeRule.onNodeWithText("View third-party notices").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library-list").performScrollToNode(hasText("View third-party notices"))
+        composeRule.onNodeWithText("View third-party notices").performClick()
         composeRule.onNodeWithText("View Ferrum Forge MIT License").performScrollTo().performClick()
         composeRule.onNodeWithText("MIT License", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("← Back to notice index").performClick()
@@ -141,7 +145,10 @@ class MainActivityUiTest {
         }
         composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
         composeRule.onNodeWithText("Write Rust source").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Compiler status").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Rust compilation is optional and self-hosted", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shell").performClick()
+        composeRule.onNodeWithText("Compile & run").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -173,9 +180,17 @@ class MainActivityUiTest {
             }
 
             composeRule.onNodeWithContentDescription("Open tab src/main.rs").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Hello from ${project.name}!", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText("Hello from ${project.name}!", substring = true)
                 .performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Open tab src/notes.rs").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText(addedSource, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText(addedSource, substring = true).performScrollTo().assertIsDisplayed()
             assertEquals(addedSource, addedFile.readText())
         } finally {
@@ -209,7 +224,8 @@ class MainActivityUiTest {
 
     @Test
     fun lessonDemoStateSurvivesNavigationAwayAndBack() {
-        composeRule.onNodeWithText("The ownership idea").performScrollTo().performClick()
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
+        composeRule.onNodeWithText("The ownership idea").performClick()
         composeRule.onNodeWithText("Move value to second").performScrollTo().performClick()
         composeRule.onNodeWithText("String ownership currently belongs to second.")
             .performScrollTo().assertIsDisplayed()
@@ -273,8 +289,8 @@ class MainActivityUiTest {
             keyUp(Key.CtrlLeft)
         }
         composeRule.onNodeWithText("println!(\"beta\");", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("A+").performClick()
-        composeRule.onNodeWithText("15sp").assertIsDisplayed()
+        composeRule.onNodeWithText("A+").performScrollTo().performClick()
+        composeRule.onNodeWithText("15sp").performScrollTo().assertIsDisplayed()
     }
 
     @Test

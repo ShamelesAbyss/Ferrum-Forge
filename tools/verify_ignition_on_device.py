@@ -26,9 +26,11 @@ def find(label):
         adb("shell", "uiautomator", "dump", "/sdcard/ferrum-release-ui.xml")
         xml = adb("exec-out", "cat", "/sdcard/ferrum-release-ui.xml")
         root = ET.fromstring(xml)
-        assert any(n.get("package") == PKG for n in root.iter("node")), "App not in foreground"
+        wanted = " ".join(label.split())
         for n in root.iter("node"):
-            if label in (n.get("text"), n.get("content-desc")):
+            if n.get("package") == PKG and any(
+                " ".join(n.get(key, "").split()) == wanted for key in ("text", "content-desc")
+            ):
                 return n
         time.sleep(0.5)
     raise RuntimeError(f"Signed build did not show {label!r}")
@@ -43,11 +45,13 @@ def tap(label):
 
 
 launch()
-find("Academy")
+tap("Academy")
+find("OFFLINE RUST ACADEMY")
 tap("Bellatrix")
 find("OFFLINE COMPANION")
 tap("Projects")
 find("+  New project")
 launch()
-find("Academy")
+tap("Academy")
+find("OFFLINE RUST ACADEMY")
 print("Exact signed APK: installed, native startup, Academy, Bellatrix offline and Projects verified.")

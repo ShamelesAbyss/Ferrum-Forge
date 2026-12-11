@@ -76,6 +76,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -419,7 +420,7 @@ private fun AcademyPage(
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("academy-lesson-list"),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -786,11 +787,17 @@ private fun ForgePage(
                 }
                 Text(saveMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = { searchVisible = !searchVisible }) { Text(if (searchVisible) "Close search" else "Find / replace") }
+            Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
+        }
+        // Keep controls out of the document header so filename, save status and
+        // the font-size indicator do not squeeze each other on a cover display.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.weight(1f)) {
+                Text(if (searchVisible) "Close search" else "Find / replace", maxLines = 2)
+            }
             TextButton(onClick = { editorFontSize = (editorFontSize - 1).coerceAtLeast(11) }, enabled = editorFontSize > 11) { Text("A−") }
             TextButton(onClick = { editorFontSize = (editorFontSize + 1).coerceAtMost(24) }, enabled = editorFontSize < 24) { Text("A+") }
             Text("${editorFontSize}sp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
@@ -1445,7 +1452,7 @@ private fun LibraryPage(context: Context) {
         KnowledgeArticle("Ownership quick reference", "A local reminder: each value has one owner; borrowing provides temporary access; references must obey Rust's aliasing rules."),
         KnowledgeArticle("Error handling quick reference", "Option expresses presence or absence. Result expresses success or failure. Handle both cases or propagate errors explicitly.")
     )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("library-list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { HeroCard("OFFLINE-FRIENDLY LIBRARY", "A reference shelf for the road.", "Core reminders are bundled. Official books and API references open in your browser when you choose.", MaterialTheme.colorScheme.secondary) }
         items(articles) { article ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
