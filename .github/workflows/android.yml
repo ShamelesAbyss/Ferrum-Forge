@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, feature/rust-backend-prototype]
+    branches: [main, feature/rust-backend-prototype, "operation-final-forge/**"]
   pull_request:
   workflow_dispatch:
 
