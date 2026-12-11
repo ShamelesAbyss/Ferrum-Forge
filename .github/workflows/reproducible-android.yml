@@ -8,8 +8,6 @@ on:
       - .github/workflows/reproducible-android.yml
       - tools/check_apk_reproducibility.py
       - tools/sign_ignition.sh
-  push:
-    branches: ['open-horizon/reproducibility']
 permissions:
   contents: read
 concurrency:
@@ -17,7 +15,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   rebuild:
-    name: Rebuild unsigned APK from two independent paths
+    name: Rebuild unsigned APK · runner ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [a, b]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -53,3 +55,30 @@ jobs:
           python3 first/tools/check_apk_reproducibility.py \
             first/app/build/outputs/apk/release/app-release-unsigned.apk \
             independent-longer-source-checkout/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Record each entry and ZIP layout without retaining the APK
+        if: always()
+        run: |
+          python3 first/tools/check_apk_reproducibility.py --manifest \
+            first/app/build/outputs/apk/release/app-release-unsigned.apk > apk-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: apk-manifest-${{ matrix.runner }}
+          path: apk-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+  compare:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: apk-manifest-*
+          path: reports
+      - name: Require APK equality across independent runners
+        run: |
+          python3 tools/check_apk_reproducibility.py --compare-manifests \
+            reports/apk-manifest-a/apk-manifest.json reports/apk-manifest-b/apk-manifest.json
