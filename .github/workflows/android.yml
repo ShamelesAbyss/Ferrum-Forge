@@ -224,7 +224,7 @@ jobs:
 
 
   release-signing-readiness:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ShamelesAbyss/Ferrum-Forge'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/operation-final-forge/ignition') && github.repository == 'ShamelesAbyss/Ferrum-Forge'
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

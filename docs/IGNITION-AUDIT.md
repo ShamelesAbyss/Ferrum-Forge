@@ -1,0 +1,8 @@
+# Operation Final Forge integration record
+
+- `main` baseline `03cc53e`: x86-64 Android verification and emulator smoke were already integrated. The earlier CI branch's tip has the same source tree as this main commit; do not merge its separate pre-squash history.
+- The catalog/archive and Room progress branches are ancestors of main and add no unmerged work. DataStore 1.3.0 is already included. Compose BOM 2026.12 and Kotlin Compose 2.5 proposals were reviewed and intentionally deferred while qualifying the pinned build.
+- The Rust backend branch supplied genuine Rust-to-WASI compilation and native Android execution. Its emulator first failed compiling test imports. Independent native execution also caught two real incompatibilities: the pinned Rust standard library required WebAssembly reference types, and the fast interpreter needed host cancellation polling. The fix enables that support without adding guest threads, shared memory, filesystem or network access.
+- The adaptive workspace uses coordinates relative to its actual editor region, not whole-screen percentages. Its editor tests cover save/reopen behavior, UTF-8 size bounds, and fold geometry. Canonical Bellatrix art, curriculum and memorial content are retained.
+- The Gradle Wrapper checksum, pinned build tooling, release compile/runtime locks, Rust lockfile, and exact native vendor revision form the dependency baseline. The separate signer job does not build Gradle or run third-party code with the release key loaded.
+- Android qualification uses an API 36 x86-64 emulator. The universal APK is additionally checked for arm64 and x86-64 ELF identity and 16 KiB alignment. Neither a physical Pixel 10 Pro Fold nor an offline Android Rust compiler is claimed.

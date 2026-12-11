@@ -96,3 +96,7 @@ configurations.configureEach {
         resolutionStrategy.activateDependencyLocking()
     }
 }
+
+dependencyLocking {
+    lockMode.set(org.gradle.api.artifacts.dsl.LockMode.STRICT)
+}
