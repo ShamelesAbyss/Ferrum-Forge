@@ -237,38 +237,44 @@ fun SelfHostedCompilerPanel(
             }
             if (output.isNotEmpty()) {
                 Text("DIAGNOSTICS / LOCAL OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                if (diagnosticSummaries.isNotEmpty()) {
-                    diagnosticSummaries.take(MAX_DIAGNOSTIC_SUMMARIES).forEachIndexed { index, diagnostic ->
-                        val expanded = expandedDiagnostic == index
-                        CompilerDiagnosticCard(
-                            diagnostic = diagnostic,
-                            expanded = expanded,
-                            isStale = isStale,
-                            onToggleGuidance = { expandedDiagnostic = if (expanded) null else index },
-                            onNavigateToLine = onNavigateToLine
-                        )
+                // Expanded advice shares one bounded, accessible viewport with raw compiler output.
+                // Keep the compiler buttons and shell input reachable on compact displays.
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (diagnosticSummaries.isNotEmpty()) {
+                        diagnosticSummaries.take(MAX_DIAGNOSTIC_SUMMARIES).forEachIndexed { index, diagnostic ->
+                            val expanded = expandedDiagnostic == index
+                            CompilerDiagnosticCard(
+                                diagnostic = diagnostic,
+                                expanded = expanded,
+                                isStale = isStale,
+                                onToggleGuidance = { expandedDiagnostic = if (expanded) null else index },
+                                onNavigateToLine = onNavigateToLine
+                            )
+                        }
+                        if (diagnosticSummaries.size > MAX_DIAGNOSTIC_SUMMARIES) {
+                            Text(
+                                stringResource(R.string.compiler_diagnostics_more),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        TextButton(onClick = { showCompilerDetails = !showCompilerDetails }) {
+                            Text(stringResource(if (showCompilerDetails) R.string.compiler_details_hide else R.string.compiler_details_show))
+                        }
                     }
-                    if (diagnosticSummaries.size > MAX_DIAGNOSTIC_SUMMARIES) {
+                    if (diagnosticSummaries.isEmpty() || showCompilerDetails) {
+                        val details = remember(output, isCompilerDiagnostics) {
+                            if (isCompilerDiagnostics) renderCompilerDetails(output) else output
+                        }
                         Text(
-                            stringResource(R.string.compiler_diagnostics_more),
+                            details,
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    TextButton(onClick = { showCompilerDetails = !showCompilerDetails }) {
-                        Text(stringResource(if (showCompilerDetails) R.string.compiler_details_hide else R.string.compiler_details_show))
-                    }
-                }
-                if (diagnosticSummaries.isEmpty() || showCompilerDetails) {
-                    val details = remember(output, isCompilerDiagnostics) {
-                        if (isCompilerDiagnostics) renderCompilerDetails(output) else output
-                    }
-                    Text(
-                        details,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)
-                            .verticalScroll(rememberScrollState()).padding(top = 2.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
             }
         }

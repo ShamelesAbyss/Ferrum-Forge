@@ -29,7 +29,7 @@ candidate branch, signing identity, Ignition, original art, and memorial unchang
   cached history if that file has changed. Undo history does not survive
   an app restart.
 - Bellatrix can explain actual compiler diagnostics next to the original
-  details, or give a contextual hint for selected Rust. On the Bellatrix page
+  details in a scrollable results pane, or give a contextual hint for selected Rust. On the Bellatrix page
   the existing mascot briefly moves and the answer is announced to assistive
   technology. It is still a curated local coach and never sends source.
 

@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
@@ -264,14 +265,19 @@ class MainActivityUiTest {
         editor.performTextInputSelection(TextRange(4))
         composeRule.onNodeWithText("Suggest completions").performScrollTo().performClick()
         composeRule.onNodeWithText("println!", substring = false).performClick()
+        fun source() = editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("println!", source())
+        // Input dispatch goes to the focused node, not the node used to call performKeyInput.
+        editor.performScrollTo().performClick().assertIsFocused()
+        editor.performTextInputSelection(TextRange("println!".length))
         editor.performKeyInput { pressKey(Key.Tab) }
-        composeRule.onNodeWithText("println!    ", substring = false).performScrollTo().assertIsDisplayed()
+        assertEquals("println!    ", source())
         editor.performKeyInput {
             keyDown(Key.CtrlLeft)
             pressKey(Key.Z)
             keyUp(Key.CtrlLeft)
         }
-        composeRule.onNodeWithText("println!", substring = false).performScrollTo().assertIsDisplayed()
+        assertEquals("println!", source())
     }
 
     @Test
