@@ -21,7 +21,7 @@
 
 - Complete and review the resolved **release runtime** Android dependency/license inventory and include required texts/notices in the APK and release materials. The current notice explicitly says this inventory is incomplete; AndroidX Window has an individual Apache-2.0 text, but that does not close the graph-wide gap.
 - Review the pinned WAMR source/header composition against the bundled Apache-2.0/LLVM exception, Nuxi BSD-2-Clause, and CC0 texts. Preserve the optional compiler-backend crate's dependency notices if distributing a backend binary or image.
-- The undocumented raster mascot and banner have been removed; the current original vector mark is repository source covered by MIT. Keep future artwork provenance and license information explicit.
+- Preserve the original Bellatrix raster and banner. Record file-specific provenance and distribution permissions for catalog submission without changing the artwork.
 - Complete an application security/privacy review, including WAMR limits, compiler-client cancellation/timeouts, HTTPS enforcement, encrypted token handling, storage boundaries, and source-retention disclosures. Limits are defense-in-depth, not a formal sandbox certification.
 
 ## P1 — adaptive usability and recovery

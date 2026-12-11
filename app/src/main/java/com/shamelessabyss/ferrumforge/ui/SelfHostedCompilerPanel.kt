@@ -317,7 +317,7 @@ fun SelfHostedCompilerPanel(
             title = { Text("Send this source to your compiler?") },
             text = {
                 Text(
-                    "Ferrum Forge will send the complete open file “$activeFile” (${sourceBytes} UTF-8 bytes) to $endpointHost for rustc compilation. The server operator can read this source. The server does not execute it: the returned WASI module will run locally under the app's WAMR limits. No source is sent unless you tap “Send source & compile”.",
+                    "Ferrum Forge will send the complete open file “$activeFile” (${sourceBytes} UTF-8 bytes) to $endpointHost for rustc compilation. The server operator can read this source. Ferrum Forge will download the resulting executable WASI module and run it locally with limited permissions. That module comes from your server, not F-Droid, so it bypasses F-Droid’s checks. Choose “Keep source local” to send and download nothing.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

@@ -79,10 +79,20 @@ jobs:
       - name: Verify native release layout and qualify signing with a CI-only certificate
         run: bash tools/sign_ci_fixture.sh
 
+      - name: Reproduce the fixture signature without its signing key
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ferrum-signature-tools"
+          . "$RUNNER_TEMP/ferrum-signature-tools/bin/activate"
+          python -m pip install --require-hashes --only-binary=:all: -r tools/fdroid-signature-requirements.txt
+          bash tools/verify_fdroid_signature.sh \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            ci-signed/ferrum-ci-only.apk
+
       - name: Upload non-distributable release-variant fixture for emulator
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ignition-ci-only-apk
+          name: ferrum-ci-only-apk
           path: ci-signed/*
           if-no-files-found: error
           retention-days: 1
@@ -151,7 +161,7 @@ jobs:
       - name: Retrieve CI-only release variant fixture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: ignition-ci-only-apk
+          name: ferrum-ci-only-apk
           path: ci-signed
 
       - name: Install pinned Rust WASI target and build execution fixtures

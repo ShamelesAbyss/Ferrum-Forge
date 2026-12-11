@@ -1,8 +1,18 @@
 # Changelog
 
-All notable changes are documented here. The project is currently in development; no stable release has been published.
+All notable changes are documented here.
 
-## Unreleased — initial source milestone
+## 1.0.1 — qualification candidate (unreleased)
+
+- Explain executable downloads and their trust boundary before each optional compiler request.
+- Make release APKs reproducible across source checkout paths and independent builders.
+- Keep the existing application ID, local data formats, Bellatrix artwork, and the Ignition signing identity.
+
+## 1.0.0 — Ignition
+
+See the [Ignition release notes](docs/releases/v1.0.0.md).
+
+## Initial source milestone
 
 - Created the native Kotlin/Jetpack Compose Android project with adaptive navigation and dark/light palettes.
 - Added seven offline introductory Rust lessons, exercises, hints, expected behavior, quizzes, and lesson progress persistence.

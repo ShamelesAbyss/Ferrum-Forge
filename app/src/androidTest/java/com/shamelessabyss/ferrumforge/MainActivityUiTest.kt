@@ -127,6 +127,7 @@ class MainActivityUiTest {
             }
             composeRule.onNodeWithText("Compile & run").performClick()
             composeRule.onNodeWithText("Send this source to your compiler?").assertIsDisplayed()
+            composeRule.onNodeWithText("bypasses F-Droid’s checks", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("Keep source local").performClick()
             composeRule.onNodeWithText("Settings saved.", substring = true).assertIsDisplayed()
         } finally {

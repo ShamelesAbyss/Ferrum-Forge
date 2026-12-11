@@ -5,7 +5,7 @@ adb logcat -c
 trap 'adb logcat -b all -d -v threadtime > app/build/validation-logcat/api36-x86_64-logcat.txt || true' EXIT
 # Verify installation and essential offline navigation independently of the debug suite.
 (cd ci-signed; sha256sum --strict --check SHA256SUMS.txt)
-adb install ci-signed/Ferrum-Forge-v1.0.0-Ignition.apk
+adb install ci-signed/ferrum-ci-only.apk
 python3 tools/verify_ignition_on_device.py
 adb exec-out screencap -p >app/build/validation-screenshots/academy-api36-signed.png
 adb uninstall com.shamelessabyss.ferrumforge

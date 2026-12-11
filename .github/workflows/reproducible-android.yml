@@ -3,11 +3,12 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - app/src/main/cpp/**
+      - app/src/main/**
       - app/**/gradle*
       - .github/workflows/reproducible-android.yml
       - tools/check_apk_reproducibility.py
       - tools/sign_ignition.sh
+      - tools/verify_fdroid_signature.sh
 permissions:
   contents: read
 concurrency:
