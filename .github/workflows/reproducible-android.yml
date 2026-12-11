@@ -22,14 +22,18 @@ jobs:
         runner: [a, b]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: first
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: independent-longer-source-checkout
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -45,7 +49,7 @@ jobs:
           for dir in first independent-longer-source-checkout; do
             (
               cd "$dir"
-              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
               ./gradlew --no-daemon --no-build-cache --max-workers 2 :app:assembleRelease
               "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk
             )

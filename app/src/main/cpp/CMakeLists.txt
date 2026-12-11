@@ -78,3 +78,9 @@ foreach(target ferrum_wamr ferrum_wasi)
         "-ffile-prefix-map=${WAMR_ROOT_DIR}=/src/wamr"
     )
 endforeach()
+
+# CMake spells fetched assembly inputs relative to the build tree, but
+# spells external source-library paths absolutely. Clang's assembler
+# preserves that spelling in DWARF, so omit DWARF for this ASM target only.
+# Keep C/C++ debug information and deterministic ELF build IDs.
+target_compile_options(ferrum_wamr PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:-g0>")
