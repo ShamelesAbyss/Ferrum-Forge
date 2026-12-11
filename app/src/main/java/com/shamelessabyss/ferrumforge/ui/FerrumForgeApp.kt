@@ -51,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,6 +77,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
@@ -625,6 +627,7 @@ private fun ForgePage(
     val undoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
     val redoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
     val editorScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
     val selectionLength = (editorValue.selection.max - editorValue.selection.min).coerceAtLeast(0)
     val searchMatches = remember(editorValue.text, searchQuery) { findRustSearchMatches(editorValue.text, searchQuery) }
@@ -738,7 +741,10 @@ private fun ForgePage(
     }
     fun requestOpenFile(path: String) {
         if (isFileSwitching) return
-        openProjectFiles = (openProjectFiles.filterNot { it == path } + path).takeLast(12)
+        if (path == projectFile) return
+        // Finish the old input session before opening a different file.
+        focusManager.clearFocus()
+        if (path !in openProjectFiles) openProjectFiles = (openProjectFiles + path).takeLast(12)
         onOpenProjectFile(path)
     }
     fun requestCloseTab(path: String) {
@@ -854,33 +860,35 @@ private fun ForgePage(
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = editorValue,
-                        onValueChange = { incoming -> if (!isFileSwitching) applyEditorValue(applyRustEditorInput(editorValue, incoming)) },
-                        modifier = Modifier.weight(1f).focusRequester(editorFocusRequester).onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
-                            if (isFileSwitching) return@onPreviewKeyEvent false
-                            when {
-                                event.key == Key.F -> { searchVisible = true; true }
-                                event.key == Key.S -> {
-                                    editorScope.launch {
-                                        shortcutSaveStatus = runCatching { persistEditorSource(context, projectFolder, projectFile, editorValue.text) }
-                                            .fold({ "Saved immediately to app-private storage." }, { "Save failed; copy your code before leaving." })
+                    key(projectFolder, projectFile) {
+                        OutlinedTextField(
+                            value = editorValue,
+                            onValueChange = { incoming -> if (!isFileSwitching) applyEditorValue(applyRustEditorInput(editorValue, incoming)) },
+                            modifier = Modifier.weight(1f).focusRequester(editorFocusRequester).onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
+                                if (isFileSwitching) return@onPreviewKeyEvent false
+                                when {
+                                    event.key == Key.F -> { searchVisible = true; true }
+                                    event.key == Key.S -> {
+                                        editorScope.launch {
+                                            shortcutSaveStatus = runCatching { persistEditorSource(context, projectFolder, projectFile, editorValue.text) }
+                                                .fold({ "Saved immediately to app-private storage." }, { "Save failed; copy your code before leaving." })
+                                        }
+                                        true
                                     }
-                                    true
+                                    event.key == Key.Z && event.isShiftPressed -> { redoEditorChange(); true }
+                                    event.key == Key.Z -> { undoEditorChange(); true }
+                                    event.key == Key.Y -> { redoEditorChange(); true }
+                                    else -> false
                                 }
-                                event.key == Key.Z && event.isShiftPressed -> { redoEditorChange(); true }
-                                event.key == Key.Z -> { undoEditorChange(); true }
-                                event.key == Key.Y -> { redoEditorChange(); true }
-                                else -> false
-                            }
-                        },
-                        minLines = 15,
-                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = editorFontSize.sp, lineHeight = (editorFontSize + 7).sp, color = MaterialTheme.colorScheme.onSurface),
-                        visualTransformation = syntaxTransformation,
-                        readOnly = !isDraftReady || isFileSwitching,
-                        label = { Text(if (isDraftReady) "Write Rust source" else "Loading saved source") }
-                    )
+                            },
+                            minLines = 15,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = editorFontSize.sp, lineHeight = (editorFontSize + 7).sp, color = MaterialTheme.colorScheme.onSurface),
+                            visualTransformation = syntaxTransformation,
+                            readOnly = !isDraftReady || isFileSwitching,
+                            label = { Text(if (isDraftReady) "Write Rust source" else "Loading saved source") }
+                        )
+                    }
                 }
                 if (editorLineCount > MAX_RENDERED_EDITOR_LINE_NUMBERS) {
                     Text("Line-number gutter is capped at $MAX_RENDERED_EDITOR_LINE_NUMBERS lines for responsiveness.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,5 +1,9 @@
 package com.shamelessabyss.ferrumforge
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
@@ -158,6 +162,8 @@ class MainActivityUiTest {
             "multi-file-ui-${System.currentTimeMillis()}"
         ).getOrThrow()
         val addedSource = "pub fn answer() -> u8 { 42 }\n"
+        val originalFile = File(project, "src/main.rs")
+        val originalSource = originalFile.readText()
         val addedFile = File(project, "src/notes.rs")
         try {
             composeRule.onNodeWithText("Projects").performClick()
@@ -179,19 +185,23 @@ class MainActivityUiTest {
                 addedFile.isFile && addedFile.readText() == addedSource
             }
 
-            composeRule.onNodeWithContentDescription("Open tab src/main.rs").performScrollTo().performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                composeRule.onAllNodesWithText("Hello from ${project.name}!", substring = true)
-                    .fetchSemanticsNodes().isNotEmpty()
+            fun selectTab(label: String, expectedSource: String) {
+                val tab = composeRule.onNodeWithContentDescription(label)
+                tab.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    runCatching {
+                        tab.fetchSemanticsNode().config[SemanticsProperties.Selected] &&
+                            composeRule.onNodeWithText("Write Rust source")
+                                .fetchSemanticsNode().config[SemanticsProperties.EditableText].text == expectedSource
+                    }.getOrDefault(false)
+                }
+                tab.assertIsSelected()
+                assertEquals(expectedSource, composeRule.onNodeWithText("Write Rust source")
+                    .fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             }
-            composeRule.onNodeWithText("Hello from ${project.name}!", substring = true)
-                .performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("Open tab src/notes.rs").performScrollTo().performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                composeRule.onAllNodesWithText(addedSource, substring = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithText(addedSource, substring = true).performScrollTo().assertIsDisplayed()
+            selectTab("Open tab src/main.rs", originalSource)
+            selectTab("Open tab src/notes.rs", addedSource)
+            assertEquals(originalSource, originalFile.readText())
             assertEquals(addedSource, addedFile.readText())
         } finally {
             project.deleteRecursively()
