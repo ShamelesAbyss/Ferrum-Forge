@@ -1,0 +1,9 @@
+idle,bellatrix_visible,0,10000,6,143015,133872,6573,20684,1
+idle,bellatrix_visible,1,10000,0,133872,133872,6573,20684,0
+idle,bellatrix_visible,2,10000,14,133876,134212,6577,21020,0
+idle,academy_bellatrix_absent,0,10000,1,135120,135124,7941,20552,0
+idle,academy_bellatrix_absent,1,10000,0,135124,135123,7941,20552,0
+idle,academy_bellatrix_absent,2,10000,1,135127,135017,7953,20552,0
+idle,bellatrix_activity_stopped,0,10000,17,145186,131746,5329,19972,0
+idle,bellatrix_activity_stopped,1,10000,0,131746,131746,5329,19972,0
+idle,bellatrix_activity_stopped,2,10000,0,131750,131750,5333,19972,0

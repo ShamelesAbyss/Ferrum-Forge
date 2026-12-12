@@ -79,6 +79,8 @@ if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
   python3 tools/perf/summarize-wasi.py "$log_dir/quicksilver-baseline/wasi-stages-raw.txt" > "$log_dir/quicksilver-baseline/wasi-stages.csv"
   python3 tools/perf/summarize-android.py "$log_dir/quicksilver-baseline" --require-probes > "$log_dir/quicksilver-baseline/summary.csv"
   python3 tools/perf/summarize-idle.py "$log_dir/quicksilver-baseline/instrumentation-metrics.txt" > "$log_dir/quicksilver-baseline/idle-summary.csv"
+  python3 tools/perf/check-wasi-copy.py "$log_dir/quicksilver-baseline/device.txt" \
+    "$log_dir/quicksilver-baseline/wasi-stages.csv" | tee "$log_dir/quicksilver-baseline/wasi-copy-budget.txt"
 fi
 mkdir -p app/build/validation-screenshots/instrumented
 for name in academy-compact editor-compact terminal-compact bellatrix-compact projects-compact \

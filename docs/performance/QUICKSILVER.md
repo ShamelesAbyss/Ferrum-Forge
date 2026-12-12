@@ -112,3 +112,15 @@ A repeat measurement with identical production code at [e80b3e4's green Android 
 Bellatrix currently uses a one-shot reaction to each answer, not a perpetual animation loop. Before changing its lifecycle, the Quicksilver emulator now records three 10-second idle windows for each of: Bellatrix visible after UI settles; Academy visible with Bellatrix absent from semantics; and Bellatrix still selected with the Activity stopped. The last condition is the stopped-Activity lifecycle under instrumentation, not a claim about Android app freezing or background policies.
 
 The measurement thread sleeps between readings. It captures delta process CPU time per elapsed wall time (100% = one core), process PSS and native/Dalvik PSS snapshots, and ART collections if available. Do not derive battery savings, track absolute device RAM use from PSS alone, or compare this debug test against the signed startup snapshot. The opted-in run writes raw idle windows and `idle-summary.csv`; the parser requires three complete windows for every state.
+
+[Android CI run 48935117315](https://github.com/ShamelesAbyss/Ferrum-Forge/actions/runs/48935117315) passed all 37 emulator tests. [The nine idle observations](idle-7ec1029/) show median CPU of 0.060% of one core with Bellatrix visible, 0.010% on Academy, and 0.000% recorded with the Activity stopped. A zero at this sampling resolution does not mean no work ever occurred. Median final process PSS was 133872, 135123 and 131746 KiB respectively; these are debug-process observations during the instrumentation suite, not clean launch measurements. ART recorded one collection in the three Bellatrix-visible windows and none in the others. This does not support a sustained-animation bottleneck or a battery-savings claim, so artwork and reaction behavior remain unchanged.
+
+### Performance regression checks
+
+The opted-in API 36 run fails if controlled samples are missing or malformed. For the two pinned WASI module-size groups it also checks an 8 ms median private-copy budget. The budget sits between three observed after-runs (both groups below 2 ms) and the pre-fix run (both above 11 ms). A single slower hosted emulator raises a warning, not an automatic merge veto. Re-run unchanged on the same runner class and image before treating the warning as a regression. For a comparable repeat run:
+
+```sh
+python3 tools/perf/check-wasi-copy.py path/to/device.txt path/to/wasi-stages.csv --strict
+```
+
+A mismatched environment or missing fixture is an invalid comparison, not a passing benchmark. Re-establish the baseline if the fixture source, locked toolchain, image or measurement protocol changes. p95, startup, Compose, editor input and idle results remain observations, not timing gates; hosted-runner variation is visible in the recorded evidence.
