@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +41,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -53,11 +58,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,9 +76,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -83,6 +92,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -95,11 +107,16 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import com.shamelessabyss.ferrumforge.R
 import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
 import com.shamelessabyss.ferrumforge.data.replacementFitsEditor
 import com.shamelessabyss.ferrumforge.data.sourceFitsEditor
+import com.shamelessabyss.ferrumforge.data.AcademyProgress
+import com.shamelessabyss.ferrumforge.data.AcademyStarter
+import com.shamelessabyss.ferrumforge.data.lessonCanBeCompleted
 import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
@@ -116,7 +133,11 @@ import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
+import com.shamelessabyss.ferrumforge.ui.editor.EditorFileKey
+import com.shamelessabyss.ferrumforge.ui.editor.EditorSessions
 import com.shamelessabyss.ferrumforge.ui.editor.insertRustSnippet
+import com.shamelessabyss.ferrumforge.ui.editor.indentRustSelection
+import com.shamelessabyss.ferrumforge.ui.editor.rustCompletions
 import com.shamelessabyss.ferrumforge.ui.editor.nextRustSearchMatch
 import com.shamelessabyss.ferrumforge.ui.editor.selectedRustText
 import com.shamelessabyss.ferrumforge.ui.theme.ForgeTheme
@@ -178,6 +199,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
     var draftLoadAttempt by rememberSaveable { mutableIntStateOf(0) }
     val routeStateHolder = rememberSaveableStateHolder()
+    val editorSessions = remember { EditorSessions() }
     LaunchedEffect(context, draftLoadAttempt) {
         if (!draftLoaded) {
             if (activeProjectFolder == null && editorText == STARTER_SOURCE) {
@@ -357,6 +379,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ForgeRoute.FORGE -> ForgePage(
                             context = context,
                             editorText = editorText,
+                            editorSessions = editorSessions,
                             projectFolder = activeProjectFolder,
                             projectFile = activeProjectFile,
                             isFileSwitching = projectFileSwitching,
@@ -415,42 +438,82 @@ private fun AcademyPage(
     onOpenInForge: (String) -> Unit
 ) {
     val lessonStateHolder = rememberSaveableStateHolder()
+    var query by rememberSaveable { mutableStateOf("") }
+    var unfinishedOnly by rememberSaveable { mutableStateOf(false) }
+    val progress = remember(completedIds) { AcademyProgress(LessonCatalog.lessons, completedIds) }
+    val focus = LocalFocusManager.current
     if (selectedLesson != null) {
         lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
-            LessonDetail(selectedLesson, completedIds.contains(selectedLesson.id), onBack, onComplete, onOpenInForge)
+            LessonDetail(selectedLesson, progress.isComplete(selectedLesson.id), onBack, onComplete, onOpenInForge)
         }
         return
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("academy-lesson-list"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            HeroCard(
-                eyebrow = "OFFLINE RUST ACADEMY",
-                title = "Start with one line.\nBuild from there.",
-                body = "Short, hands-on lessons. Clear explanations. Your progress stays on this device.",
-                accent = MaterialTheme.colorScheme.secondary
-            )
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("${completedIds.size}", "completed", Modifier.weight(1f))
-                MetricCard("${LessonCatalog.lessons.size}", "lessons", Modifier.weight(1f))
-                MetricCard("opt-in", "compiler backend", Modifier.weight(1f))
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 880.dp).fillMaxSize().testTag("academy-lesson-list"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                HeroCard(
+                    eyebrow = "OFFLINE RUST ACADEMY",
+                    title = "Start with one line.\nBuild from there.",
+                    body = "Short, hands-on lessons. Clear explanations. Your progress stays on this device.",
+                    accent = MaterialTheme.colorScheme.secondary
+                )
             }
-        }
-        LessonCatalog.lessons.groupBy { it.chapter }.forEach { (chapter, lessons) ->
-            item(key = "chapter:$chapter") {
-                SectionTitle(chapter.substringAfter('·').trim(), "${lessons.size} guided lessons")
+            item(key = "academy-progress") {
+                ForgeCard {
+                    Text("${progress.completedCount} of ${LessonCatalog.lessons.size} lessons complete",
+                        style = MaterialTheme.typography.titleMedium)
+                    LinearProgressIndicator(
+                        progress = { progress.completedCount.toFloat() / LessonCatalog.lessons.size },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("About ${progress.remainingMinutes} minutes of lessons left",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (query.isBlank()) progress.nextLesson?.let { next ->
+                        OutlinedButton(onClick = { onSelectLesson(next) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Continue: ${next.title}")
+                        }
+                    }
+                }
             }
-            items(lessons, key = { it.id }) { lesson ->
-                LessonRow(lesson, completedIds.contains(lesson.id), onClick = { onSelectLesson(lesson) })
+            item(key = "academy-filter") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(120) },
+                    label = { Text("Search lessons") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { TextButton(onClick = { query = "" }) { Text("Clear") } }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FilterChip(
+                    selected = unfinishedOnly,
+                    onClick = { unfinishedOnly = !unfinishedOnly },
+                    label = { Text("Unfinished only") }
+                )
             }
-        }
-        item {
-            Text("${LessonCatalog.lessons.size} authored lessons across ten stages. Examples are instructional; optional compile/run uses your configured self-hosted compiler and requires confirmation for every source transfer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            val chapters = progress.chapters(query, unfinishedOnly)
+            if (chapters.isEmpty()) item(key = "no-results") {
+                Text(if (query.isBlank()) "No unfinished lessons." else "No lessons match your search.")
+            }
+            chapters.forEach { (chapter, lessons) ->
+                item(key = "chapter:$chapter") {
+                    SectionTitle(chapter.substringAfter('·').trim(),
+                        "${lessons.count { progress.isComplete(it.id) }} of ${lessons.size} shown complete")
+                }
+                items(lessons, key = { it.id }) { lesson ->
+                    LessonRow(lesson, progress.isComplete(lesson.id), onClick = { onSelectLesson(lesson) })
+                }
+            }
+            item {
+                Text("${LessonCatalog.lessons.size} authored lessons across ten stages. Examples are instructional; optional compile/run uses your configured self-hosted compiler and requires confirmation for every source transfer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            }
         }
     }
 }
@@ -497,15 +560,21 @@ private fun LessonDetail(
         ForgeCard {
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             Text(lesson.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            lesson.quizOptions.forEachIndexed { index, option ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    androidx.compose.material3.RadioButton(selected = chosen == index, onClick = { chosen = index; checked = false })
-                    Text(option, modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.selectableGroup()) {
+                lesson.quizOptions.forEachIndexed { index, option ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .selectable(selected = chosen == index, role = Role.RadioButton) {
+                                chosen = index
+                                checked = false
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = chosen == index, onClick = null)
+                        Text(option, modifier = Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
             if (checked) {
@@ -519,7 +588,7 @@ private fun LessonDetail(
         }
         Button(
             onClick = { onComplete(lesson.id) },
-            enabled = !isComplete && chosen == lesson.correctOption,
+            enabled = lessonCanBeCompleted(isComplete, checked, chosen, lesson.correctOption),
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isComplete) "Lesson complete" else "Complete lesson") }
         Spacer(Modifier.height(18.dp))
@@ -575,6 +644,7 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
 private fun ForgePage(
     context: Context,
     editorText: String,
+    editorSessions: EditorSessions,
     projectFolder: String?,
     projectFile: String,
     isFileSwitching: Boolean,
@@ -597,11 +667,14 @@ private fun ForgePage(
     // full text buffer in Android's saved-state transaction.
     var selectionStart by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
     var selectionEnd by rememberSaveable(projectFolder, projectFile) { mutableIntStateOf(0) }
-    var editorValue by remember(projectFolder, projectFile) {
-        mutableStateOf(TextFieldValue(editorText, TextRange(
-            selectionStart.coerceIn(0, editorText.length),
-            selectionEnd.coerceIn(0, editorText.length)
-        )))
+    val fileKey = EditorFileKey(projectFolder, projectFile)
+    val editorSession = remember(fileKey) {
+        editorSessions.load(fileKey, editorText, TextRange(selectionStart, selectionEnd))
+    }
+    val editorValue = editorSession.value
+    SideEffect { editorSessions.keep(fileKey, editorSession) }
+    DisposableEffect(editorSession) {
+        onDispose { editorSession.discardComposition() }
     }
     LaunchedEffect(editorValue.selection) {
         selectionStart = editorValue.selection.start
@@ -613,19 +686,10 @@ private fun ForgePage(
     var editorFontSize by rememberSaveable(projectFolder) { mutableIntStateOf(14) }
     var shortcutSaveStatus by rememberSaveable(projectFolder) { mutableStateOf("") }
     var editorLimitError by remember(projectFolder, projectFile) { mutableStateOf(false) }
-    fun rememberEdit(history: MutableList<TextFieldValue>, value: TextFieldValue) {
-        history.add(value)
-        var total = history.sumOf { it.text.length }
-        while (history.size > 100 || total > 1024 * 1024) {
-            total -= history.removeAt(0).text.length
-        }
-    }
     var selectionExplanationSource by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     var selectionExplanationText by rememberSaveable(projectFolder) { mutableStateOf<String?>(null) }
     val searchFocusRequester = remember(projectFolder) { FocusRequester() }
     val editorFocusRequester = remember(projectFolder, projectFile) { FocusRequester() }
-    val undoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
-    val redoStack = remember(projectFolder, projectFile) { mutableStateListOf<TextFieldValue>() }
     val editorScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val selectedSource = selectedRustText(editorValue, maxLength = BELLATRIX_SELECTION_LIMIT)?.takeIf { it.isNotBlank() }
@@ -650,43 +714,32 @@ private fun ForgePage(
         )
     }
     LaunchedEffect(editorText) {
-        if (editorValue.text != editorText) {
-            editorValue = TextFieldValue(editorText)
-            undoStack.clear()
-            redoStack.clear()
-        }
+        editorSession.syncSource(editorText)
     }
     LaunchedEffect(searchVisible) {
         if (searchVisible) searchFocusRequester.requestFocus()
     }
     fun applyEditorValue(updated: TextFieldValue) {
-        if (isFileSwitching) return
-        if (updated.text != editorValue.text) {
-            if (!sourceFitsEditor(updated.text)) {
-                editorLimitError = true
-                return
-            }
-            editorLimitError = false
-            rememberEdit(undoStack, editorValue)
-            redoStack.clear()
+        if (isFileSwitching || !isDraftReady) return
+        if (updated.text != editorSession.value.text && !sourceFitsEditor(updated.text)) {
+            editorLimitError = true
+            return
         }
-        editorValue = updated
-        onEditorChange(updated.text)
+        val changed = updated.text != editorSession.value.text
+        if (changed) editorLimitError = false
+        editorSession.edit(updated)
+        if (changed) onEditorChange(updated.text)
     }
     fun undoEditorChange() {
-        if (isFileSwitching || undoStack.isEmpty()) return
-        rememberEdit(redoStack, editorValue)
+        if (isFileSwitching || !isDraftReady) return
+        val previous = editorSession.undo() ?: return
         editorLimitError = false
-        val previous = undoStack.removeAt(undoStack.lastIndex)
-        editorValue = previous
         onEditorChange(previous.text)
     }
     fun redoEditorChange() {
-        if (isFileSwitching || redoStack.isEmpty()) return
-        rememberEdit(undoStack, editorValue)
+        if (isFileSwitching || !isDraftReady) return
+        val next = editorSession.redo() ?: return
         editorLimitError = false
-        val next = redoStack.removeAt(redoStack.lastIndex)
-        editorValue = next
         onEditorChange(next.text)
     }
     fun replaceCurrentMatch() {
@@ -715,13 +768,13 @@ private fun ForgePage(
             editorValue.selection.max,
             forward
         ) ?: return
-        editorValue = editorValue.copy(selection = TextRange(match.start, match.end), composition = null)
+        editorSession.edit(editorValue.copy(selection = TextRange(match.start, match.end), composition = null))
     }
     fun navigateToDiagnosticLine(lineNumber: Int) {
         val lines = editorValue.text.split('\n')
         val targetLine = (lineNumber - 1).coerceIn(0, lines.lastIndex)
         val offset = lines.take(targetLine).sumOf { it.length + 1 }.coerceIn(0, editorValue.text.length)
-        editorValue = editorValue.copy(selection = TextRange(offset), composition = null)
+        editorSession.edit(editorValue.copy(selection = TextRange(offset), composition = null))
         editorFocusRequester.requestFocus()
     }
     LaunchedEffect(pendingDiagnosticLine, projectFolder, projectFile) {
@@ -768,6 +821,10 @@ private fun ForgePage(
                 { error -> shortcutSaveStatus = error.message ?: "Could not create $path." }
             )
         }
+    }
+    var completionVisible by remember(projectFolder, projectFile) { mutableStateOf(false) }
+    val completions = remember(editorValue, completionVisible) {
+        if (completionVisible) rustCompletions(editorValue) else emptyList()
     }
     val editorContent: @Composable () -> Unit = {
         Column(
@@ -840,6 +897,41 @@ private fun ForgePage(
                         TextButton(onClick = { replaceAllMatches() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace all") }
                     }
                 }
+                // Keep the choices by the editor header, not beneath the tall text field.
+                // The first choice starts at the left edge even on a narrow cover display.
+                TextButton(
+                    onClick = { completionVisible = !completionVisible },
+                    enabled = isDraftReady && !isFileSwitching
+                ) { Text(if (completionVisible) "Hide completions" else "Suggest completions") }
+                if (completionVisible) {
+                    if (completions.isEmpty()) {
+                        Text(
+                            "Type the start of a Rust keyword or common name. Suggestions aren't type-checked.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            completions.forEach { completion ->
+                                TextButton(
+                                    onClick = {
+                                        val before = editorSession.value
+                                        val after = completion.apply(before)
+                                        if (after.text != before.text) {
+                                            applyEditorValue(after)
+                                            completionVisible = false
+                                            editorFocusRequester.requestFocus()
+                                        }
+                                    },
+                                    enabled = isDraftReady && !isFileSwitching,
+                                    modifier = Modifier.testTag("rust-completion-${completion.term}")
+                                ) { Text(completion.term, fontFamily = FontFamily.Monospace) }
+                            }
+                        }
+                    }
+                }
                 if (editorLimitError) {
                     Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
@@ -865,9 +957,19 @@ private fun ForgePage(
                             value = editorValue,
                             onValueChange = { incoming -> if (!isFileSwitching) applyEditorValue(applyRustEditorInput(editorValue, incoming)) },
                             modifier = Modifier.weight(1f).focusRequester(editorFocusRequester).onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
-                                if (isFileSwitching) return@onPreviewKeyEvent false
+                                if (event.type != KeyEventType.KeyDown || isFileSwitching || !isDraftReady) return@onPreviewKeyEvent false
+                                if (event.key == Key.Tab && !event.isCtrlPressed && !event.isAltPressed &&
+                                    !event.isMetaPressed && editorValue.composition == null) {
+                                    applyEditorValue(indentRustSelection(editorValue, outdent = event.isShiftPressed))
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (event.key == Key.Escape && !event.isCtrlPressed) {
+                                    if (completionVisible) completionVisible = false else focusManager.clearFocus()
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (!event.isCtrlPressed) return@onPreviewKeyEvent false
                                 when {
+                                    event.key == Key.Spacebar -> { completionVisible = !completionVisible; true }
                                     event.key == Key.F -> { searchVisible = true; true }
                                     event.key == Key.S -> {
                                         editorScope.launch {
@@ -894,9 +996,9 @@ private fun ForgePage(
                     Text("Line-number gutter is capped at $MAX_RENDERED_EDITOR_LINE_NUMBERS lines for responsiveness.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { undoEditorChange() }, enabled = undoStack.isNotEmpty()) { Text("Undo") }
-                    TextButton(onClick = { redoEditorChange() }, enabled = redoStack.isNotEmpty()) { Text("Redo") }
-                    Text("Ctrl+S save · Ctrl+F find · Ctrl+Z undo · Ctrl+Shift+Z redo", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { undoEditorChange() }, enabled = editorSession.canUndo && isDraftReady && !isFileSwitching) { Text("Undo") }
+                    TextButton(onClick = { redoEditorChange() }, enabled = editorSession.canRedo && isDraftReady && !isFileSwitching) { Text("Redo") }
+                    Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (shortcutSaveStatus.isNotEmpty()) {
                     Text(shortcutSaveStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
@@ -905,7 +1007,7 @@ private fun ForgePage(
                     OutlinedButton(
                         onClick = {
                             selectionExplanationSource = selectedSource
-                            selectionExplanationText = RustCoach.explain(selectedSource)
+                            selectionExplanationText = RustCoach.explainSelection(selectedSource)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1019,7 +1121,8 @@ private fun ForgePage(
         shortcutToolbar = {
                 RUST_EDITOR_SHORTCUTS.forEach { snippet ->
                     OutlinedButton(onClick = {
-                        val updated = insertRustSnippet(editorValue, snippet)
+                        val updated = if (snippet.label == "Tab") indentRustSelection(editorValue, outdent = false)
+                            else insertRustSnippet(editorValue, snippet)
                         applyEditorValue(updated)
                     }, enabled = !isFileSwitching) {
                     Text(snippet.label, fontFamily = FontFamily.Monospace, maxLines = 1)
@@ -1034,6 +1137,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<LocalProject>>(emptyList()) }
     val completedChallenges by ChallengeProgressStore.completedIds(context).collectAsState(initial = emptySet())
+    var creatingStarter by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
@@ -1172,7 +1276,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
         }
         item {
             SectionTitle(
-                "20 project challenges",
+                "${ProjectChallengeCatalog.challenges.size} project challenges",
                 "${completedChallenges.size} marked complete · self-reported · no code execution"
             )
         }
@@ -1180,6 +1284,28 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
             ProjectChallengeCard(
                 challenge = challenge,
                 isCompleted = challenge.id in completedChallenges,
+                creatingStarter = creatingStarter,
+                onCreateStarter = if (challenge.id == AcademyStarter.CHALLENGE_ID) {
+                    {
+                        creatingStarter = true
+                        scope.launch {
+                            try {
+                                val project = AcademyStarter.createStockroomCopy(context)
+                                val source = LocalProjectStore.readMain(context, project)
+                                status = "Created ${project.name}. Existing files were not replaced."
+                                refresh++
+                                onOpenProject(project, source)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                status = "Could not open the starter. Check your Projects list before trying again."
+                                refresh++
+                            } finally {
+                                creatingStarter = false
+                            }
+                        }
+                    }
+                } else null,
                 onToggleCompleted = {
                     scope.launch {
                         runCatching {
@@ -1203,7 +1329,13 @@ private fun documentDisplayName(context: Context, uri: Uri): String? = runCatchi
 }.getOrNull()
 
 @Composable
-private fun ProjectChallengeCard(challenge: ProjectChallenge, isCompleted: Boolean, onToggleCompleted: () -> Unit) {
+private fun ProjectChallengeCard(
+    challenge: ProjectChallenge,
+    isCompleted: Boolean,
+    creatingStarter: Boolean,
+    onCreateStarter: (() -> Unit)?,
+    onToggleCompleted: () -> Unit
+) {
     var expanded by rememberSaveable(challenge.id) { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1219,6 +1351,13 @@ private fun ProjectChallengeCard(challenge: ProjectChallenge, isCompleted: Boole
             Text(challenge.brief, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onToggleCompleted) {
                 Text(if (isCompleted) "Clear completion mark" else "Mark as complete")
+            }
+            if (onCreateStarter != null) {
+                OutlinedButton(onClick = onCreateStarter, enabled = !creatingStarter) {
+                    Text(if (creatingStarter) "Creating copy…" else "Create Stockroom starter")
+                }
+                Text("Makes an editable multi-file copy. Export to run the full Cargo project.",
+                    style = MaterialTheme.typography.bodySmall)
             }
             if (expanded) {
                 Text("Build requirements", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -1517,10 +1656,20 @@ private fun LibraryPage(context: Context) {
 private fun BellatrixPage() {
     var question by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("I am Bellatrix's offline guide. Ask about ownership, borrowing, mutability, functions, Option, Result, or a supported diagnostic code.") }
+    val focus = LocalFocusManager.current
+    var answered by remember { mutableIntStateOf(0) }
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(answered) {
+        if (answered == 0) return@LaunchedEffect
+        lift.snapTo(0f)
+        lift.animateTo(-5f, tween(durationMillis = 120))
+        lift.animateTo(0f, tween(durationMillis = 180))
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ForgeCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Image(painterResource(R.drawable.bellatrix_mascot), contentDescription = "Bellatrix, a black cat with violet eyes", modifier = Modifier.size(100.dp))
+                Image(painterResource(R.drawable.bellatrix_mascot), contentDescription = "Bellatrix, a black cat with violet eyes",
+                    modifier = Modifier.size(100.dp).graphicsLayer { translationY = lift.value.dp.toPx() })
                 Column(Modifier.weight(1f)) {
                     Text("Bellatrix", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("Your patient, curious coding companion", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1530,12 +1679,28 @@ private fun BellatrixPage() {
         HeroCard("OFFLINE COMPANION", "Compiler errors are clues.", "This version uses curated local rules. It is not a generative AI model and does not send source code anywhere.", MaterialTheme.colorScheme.secondary)
         ForgeCard {
             Text("Ask Bellatrix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("A Rust question or diagnostic") })
-            Button(onClick = { if (question.isNotBlank()) answer = RustCoach.explain(question) }, modifier = Modifier.fillMaxWidth()) { Text("Explain offline") }
+            OutlinedTextField(
+                value = question,
+                onValueChange = { if (it.length <= 8_000 || it.length < question.length) question = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 6,
+                supportingText = { Text("Paste a rustc diagnostic or ask a question (up to 8,000 characters).") },
+                label = { Text("A Rust question or diagnostic") }
+            )
+            Button(
+                onClick = {
+                    answer = RustCoach.explain(question)
+                    answered++
+                    focus.clearFocus()
+                },
+                enabled = question.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Explain offline") }
         }
         ForgeCard {
             Text("BELLATRIX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-            Text(answer, style = MaterialTheme.typography.bodyLarge)
+            Text(answer, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ForgeCard {

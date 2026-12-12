@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
@@ -200,10 +201,18 @@ class MainActivityUiTest {
                 assertEquals(expectedSource, composeRule.onNodeWithText("Write Rust source")
                     .fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             }
+            val editor = composeRule.onNodeWithText("Write Rust source")
+            editor.performTextInputSelection(TextRange(3))
             selectTab("Open tab src/main.rs", originalSource)
+            composeRule.onNodeWithText("Undo", substring = false).performScrollTo().assertIsNotEnabled()
             selectTab("Open tab src/notes.rs", addedSource)
+            assertEquals(TextRange(3), editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            composeRule.onNodeWithText("Undo", substring = false).performScrollTo().performClick()
+            assertEquals("", editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            composeRule.onNodeWithText("Redo", substring = false).performScrollTo().performClick()
+            assertEquals(addedSource, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             assertEquals(originalSource, originalFile.readText())
-            assertEquals(addedSource, addedFile.readText())
+            composeRule.waitUntil(timeoutMillis = 10_000) { addedFile.readText() == addedSource }
         } finally {
             project.deleteRecursively()
         }
@@ -231,6 +240,44 @@ class MainActivityUiTest {
         } finally {
             composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    @Test
+    fun academySearchOpensNewLessonAndRequiresACheckedAnswer() {
+        val academy = composeRule.onNodeWithTag("academy-lesson-list")
+        academy.performScrollToNode(hasText("Search lessons"))
+        composeRule.onNodeWithText("Search lessons").performTextInput("checked arithmetic")
+        academy.performScrollToNode(hasText("Checked arithmetic at input boundaries"))
+        composeRule.onNodeWithText("Checked arithmetic at input boundaries").performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("None", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete lesson").performScrollTo().performClick()
+        composeRule.onNodeWithText("Lesson complete").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun forgeCompletionAndIndentCanBeUndone() {
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        editor.performScrollTo().performTextReplacement("prin")
+        editor.performTextInputSelection(TextRange(4))
+        composeRule.onNodeWithText("Suggest completions").performScrollTo().performClick()
+        composeRule.onNodeWithTag("rust-completion-println!").performScrollTo().assertIsDisplayed().performClick()
+        fun source() = editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("println!", source())
+        // Input dispatch goes to the focused node, not the node used to call performKeyInput.
+        editor.performScrollTo().performClick().assertIsFocused()
+        editor.performTextInputSelection(TextRange("println!".length))
+        editor.performKeyInput { pressKey(Key.Tab) }
+        assertEquals("println!    ", source())
+        editor.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Z)
+            keyUp(Key.CtrlLeft)
+        }
+        assertEquals("println!", source())
     }
 
     @Test

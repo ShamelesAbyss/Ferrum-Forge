@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,13 +31,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.shamelessabyss.ferrumforge.R
 import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
+import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.SelfHostedCompilerSettings
 import com.shamelessabyss.ferrumforge.execution.RustCompilerApiException
 import com.shamelessabyss.ferrumforge.execution.RustCompilerClient
@@ -50,29 +56,38 @@ import java.nio.charset.StandardCharsets
 
 private const val MAX_VISIBLE_OUTPUT_CHARS = 64 * 1024
 
+private const val MAX_DIAGNOSTIC_SUMMARIES = 12
+
 private data class RustDiagnosticSummary(
-    val level: String,
     val code: String?,
     val message: String,
-    val line: Int
+    val line: Int?
 )
 
 private fun parseRustDiagnosticSummaries(raw: String): List<RustDiagnosticSummary> =
     raw.lineSequence().mapNotNull { line ->
         val json = runCatching { JSONObject(line) }.getOrNull() ?: return@mapNotNull null
         if (json.optString("level") != "error") return@mapNotNull null
-        val spans = json.optJSONArray("spans") ?: return@mapNotNull null
-        val sourceSpan = (0 until spans.length())
-            .mapNotNull { index -> spans.optJSONObject(index) }
-            .firstOrNull { it.optBoolean("is_primary") }
-            ?: (0 until spans.length()).firstNotNullOfOrNull { spans.optJSONObject(it) }
+        val message = json.optString("message").takeIf { it.isNotBlank() && !it.startsWith("aborting due to ") }
             ?: return@mapNotNull null
-        val lineNumber = sourceSpan.optInt("line_start", 0)
-        val message = json.optString("message").takeIf(String::isNotBlank) ?: return@mapNotNull null
-        if (lineNumber < 1) return@mapNotNull null
+        val spans = json.optJSONArray("spans")
+        val primary = spans?.let {
+            (0 until it.length()).asSequence().mapNotNull(it::optJSONObject).firstOrNull { span ->
+                span.optBoolean("is_primary")
+            }
+        }
+        // The protocol compiles one source snapshot as main.rs. A library span is not a line in that snapshot.
+        val sourceLine = primary?.takeIf {
+            it.optString("file_name").replace('\\', '/').substringAfterLast('/') == "main.rs"
+        }?.optInt("line_start", 0)?.takeIf { it > 0 }
         val code = json.optJSONObject("code")?.optString("code")?.takeIf(String::isNotBlank)
-        RustDiagnosticSummary(json.optString("level"), code, message, lineNumber)
-    }.distinctBy { Triple(it.code, it.message, it.line) }.toList()
+        RustDiagnosticSummary(code, message, sourceLine)
+    }.distinct().take(MAX_DIAGNOSTIC_SUMMARIES + 1).toList()
+
+private fun renderCompilerDetails(raw: String): String = raw.lineSequence().joinToString("\n") { line ->
+    runCatching { JSONObject(line).optString("rendered") }
+        .getOrNull()?.trimEnd()?.takeIf(String::isNotEmpty) ?: line
+}.take(MAX_VISIBLE_OUTPUT_CHARS)
 
 @Composable
 fun SelfHostedCompilerPanel(
@@ -94,9 +109,16 @@ fun SelfHostedCompilerPanel(
     var status by rememberSaveable { mutableStateOf("Optional self-hosted compiler is disabled until you configure it.") }
     var output by rememberSaveable { mutableStateOf("") }
     var lastRunFingerprint by rememberSaveable { mutableStateOf<Int?>(null) }
+    var lastRunFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var isCompilerDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var expandedDiagnostic by remember(output) { mutableStateOf<Int?>(null) }
+    var showCompilerDetails by remember(output) { mutableStateOf(false) }
     val sourceBytes = source.toByteArray(StandardCharsets.UTF_8).size
-    val isStale = lastRunFingerprint != null && lastRunFingerprint != source.hashCode()
-    val diagnosticSummaries = remember(output) { parseRustDiagnosticSummaries(output) }
+    val isStale = lastRunFingerprint != null &&
+        (lastRunFingerprint != source.hashCode() || activeFile != lastRunFile)
+    val diagnosticSummaries = remember(output, isCompilerDiagnostics) {
+        if (isCompilerDiagnostics) parseRustDiagnosticSummaries(output) else emptyList()
+    }
     val endpointHost = runCatching { URI(settings.endpoint).host }.getOrNull().orEmpty()
     val canCompile = settings.isConfigured && RustCompilerClient.isAllowedEndpoint(settings.endpoint) &&
         RustCompilerClient.isAllowedBearerToken(settings.token) && sourceBytes in 1..(1024 * 1024) && !running
@@ -105,6 +127,8 @@ fun SelfHostedCompilerPanel(
         if (running) return
         running = true
         lastRunFingerprint = sourceSnapshot.hashCode()
+        lastRunFile = activeFile
+        isCompilerDiagnostics = false
         output = ""
         status = "Sending the confirmed source snapshot to the self-hosted compiler…"
         activeJob = scope.launch {
@@ -151,6 +175,7 @@ fun SelfHostedCompilerPanel(
                 throw cancelled
             } catch (failure: RustCompilerApiException) {
                 status = "rustc/API ${failure.errorCode} (HTTP ${failure.statusCode}): ${failure.message}"
+                isCompilerDiagnostics = failure.errorCode == "compile_error" && !failure.diagnostics.isNullOrBlank()
                 output = failure.diagnostics?.take(MAX_VISIBLE_OUTPUT_CHARS)
                     ?: failure.exitCode?.let { "rustc exit code: $it" }.orEmpty()
                 if (failure.timedOut) status = "Self-hosted rustc timed out; no program was run."
@@ -212,32 +237,44 @@ fun SelfHostedCompilerPanel(
             }
             if (output.isNotEmpty()) {
                 Text("DIAGNOSTICS / LOCAL OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                if (diagnosticSummaries.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        diagnosticSummaries.forEach { diagnostic ->
-                            TextButton(
-                                onClick = { onNavigateToLine(diagnostic.line) },
-                                enabled = !isStale,
-                                modifier = Modifier.fillMaxWidth().semantics {
-                                    contentDescription = "Go to compiler diagnostic line ${diagnostic.line}"
-                                }
-                            ) {
-                                Text(
-                                    "${diagnostic.code ?: diagnostic.level.uppercase()} · line ${diagnostic.line} · ${diagnostic.message}",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                // Expanded advice shares one bounded, accessible viewport with raw compiler output.
+                // Keep the compiler buttons and shell input reachable on compact displays.
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (diagnosticSummaries.isNotEmpty()) {
+                        diagnosticSummaries.take(MAX_DIAGNOSTIC_SUMMARIES).forEachIndexed { index, diagnostic ->
+                            val expanded = expandedDiagnostic == index
+                            CompilerDiagnosticCard(
+                                diagnostic = diagnostic,
+                                expanded = expanded,
+                                isStale = isStale,
+                                onToggleGuidance = { expandedDiagnostic = if (expanded) null else index },
+                                onNavigateToLine = onNavigateToLine
+                            )
+                        }
+                        if (diagnosticSummaries.size > MAX_DIAGNOSTIC_SUMMARIES) {
+                            Text(
+                                stringResource(R.string.compiler_diagnostics_more),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        TextButton(onClick = { showCompilerDetails = !showCompilerDetails }) {
+                            Text(stringResource(if (showCompilerDetails) R.string.compiler_details_hide else R.string.compiler_details_show))
                         }
                     }
-                } else {
-                    Text(
-                        output,
-                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    if (diagnosticSummaries.isEmpty() || showCompilerDetails) {
+                        val details = remember(output, isCompilerDiagnostics) {
+                            if (isCompilerDiagnostics) renderCompilerDetails(output) else output
+                        }
+                        Text(
+                            details,
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
@@ -331,5 +368,60 @@ fun SelfHostedCompilerPanel(
             },
             dismissButton = { TextButton(onClick = { confirmSendDialog = false }) { Text("Keep source local") } }
         )
+    }
+}
+
+
+@Composable
+private fun CompilerDiagnosticCard(
+    diagnostic: RustDiagnosticSummary,
+    expanded: Boolean,
+    isStale: Boolean,
+    onToggleGuidance: () -> Unit,
+    onNavigateToLine: (Int) -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        val errorLabel = diagnostic.code ?: stringResource(R.string.compiler_label_error)
+        Text(
+            stringResource(R.string.compiler_diagnostic_summary, errorLabel, diagnostic.message),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { heading() }
+        )
+        diagnostic.line?.let { line ->
+            val jumpLabel = stringResource(R.string.compiler_diagnostic_jump, line)
+            TextButton(
+                onClick = { onNavigateToLine(line) },
+                enabled = !isStale,
+                modifier = Modifier.semantics { contentDescription = jumpLabel }
+            ) { Text(jumpLabel) }
+        }
+        val expansion = stringResource(
+            if (expanded) R.string.compiler_diagnostic_expanded else R.string.compiler_diagnostic_collapsed
+        )
+        TextButton(
+            onClick = onToggleGuidance,
+            modifier = Modifier.semantics { stateDescription = expansion }
+        ) {
+            Text(stringResource(if (expanded) R.string.compiler_guidance_hide else R.string.compiler_guidance_show))
+        }
+        if (expanded) {
+            val guidance = remember(diagnostic) {
+                RustCoach.forDiagnostic(diagnostic.code, diagnostic.message, diagnostic.line)
+            }
+            Text(guidance.title, style = MaterialTheme.typography.titleSmall)
+            Text(guidance.explanation, style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(R.string.compiler_guidance_step, guidance.nextStep),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                stringResource(R.string.compiler_guidance_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

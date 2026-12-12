@@ -51,7 +51,7 @@ class LessonCatalogTest {
 
     @Test
     fun assistantDisclosesItsRuleBasedScope() {
-        assertTrue(RustCoach.explain("What is a lifetime?").contains("curated rules"))
+        assertTrue(RustCoach.explain("Can you prove my whole program is correct?").contains("curated rules"))
     }
 
     @Test
