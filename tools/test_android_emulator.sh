@@ -30,7 +30,24 @@ log_pid=$!
 # Verify installation and essential offline navigation independently of the debug suite.
 (cd ci-signed; sha256sum --strict --check SHA256SUMS.txt)
 adb install ci-signed/ferrum-ci-only.apk
-python3 tools/verify_ignition_on_device.py
+if python3 tools/verify_ignition_on_device.py; then
+  :
+else
+  smoke_status=$?
+  timeout 10s adb shell dumpsys window > "$log_dir/signed-smoke-first-window.txt" || true
+  # Runner 150490248135 displayed Ferrum underneath a focus-stealing Launcher3 ANR.
+  # Recover only this verified infrastructure failure on an emulator, once.
+  if [[ "$(timeout 10s adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]] ||
+     ! grep -Eq 'mCurrentFocus=.*Application Not Responding: com\.android\.launcher3[}]' "$log_dir/signed-smoke-first-window.txt"; then
+    exit "$smoke_status"
+  fi
+  echo "::warning::Launcher3 ANR obscured the signed smoke test. Restarting the emulator launcher once."
+  timeout 10s adb shell am force-stop com.android.launcher3
+  timeout 20s adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME \
+    > "$log_dir/launcher-recovery.txt"
+  grep -q 'Status: ok' "$log_dir/launcher-recovery.txt"
+  python3 tools/verify_ignition_on_device.py
+fi
 adb exec-out screencap -p >app/build/validation-screenshots/academy-api36-signed.png
 if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
   bash tools/perf/capture-android.sh emulator ci-signed/ferrum-ci-only.apk app/build/validation-logcat/quicksilver-baseline

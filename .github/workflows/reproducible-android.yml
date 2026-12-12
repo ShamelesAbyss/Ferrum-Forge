@@ -51,7 +51,7 @@ jobs:
             (
               cd "$dir"
               test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-              ./gradlew --no-daemon --no-build-cache --max-workers 2 :app:assembleRelease
+              bash tools/build_reproducible_release.sh
               "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk
             )
           done
