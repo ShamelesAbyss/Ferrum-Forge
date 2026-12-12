@@ -11,6 +11,10 @@ candidate branch, signing identity, Ignition, original art, and memorial unchang
   fields. Search matches topic words; the progress card resumes the first
   unfinished lesson. A lesson counts after the learner checks the correct
   answer and marks it complete. This is quiz progress, not proof of compiled code.
+- The Review filter shows lessons whose latest checked answer was incorrect.
+  A checked correct answer clears that lesson from Review without resetting
+  completion. Only lesson IDs are saved on-device; picking an option without
+  checking it does not change the queue.
 - Projects can create editable copies of a dependency-free stockroom Cargo
   workshop. The templates ship as readable source; creating a copy does
   not compile or execute anything. Existing copies are not replaced. Export
