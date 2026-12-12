@@ -5,6 +5,8 @@ on:
     paths:
       - app/src/main/**
       - app/**/gradle*
+      - settings.gradle.kts
+      - tools/build_reproducible_release.sh
       - .github/workflows/reproducible-android.yml
       - tools/check_apk_reproducibility.py
       - tools/sign_ignition.sh
