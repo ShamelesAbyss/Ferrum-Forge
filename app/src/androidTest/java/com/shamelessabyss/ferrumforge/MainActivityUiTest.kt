@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.shamelessabyss.ferrumforge.data.MemorialDedication
 import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
@@ -57,6 +59,31 @@ class MainActivityUiTest {
         composeRule.onNodeWithText(MemorialDedication.NAME).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(MemorialDedication.DATES).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(MemorialDedication.QUOTE, substring = true).performScrollTo().assertIsDisplayed()
+        if (QuicksilverProbe.enabled) {
+            val scenario = composeRule.activityRule.scenario
+            composeRule.onNodeWithContentDescription("Bellatrix, a black cat with violet eyes")
+                .performScrollTo().assertIsDisplayed()
+            composeRule.waitForIdle()
+            repeat(3) { QuicksilverProbe.observeIdleWindow("bellatrix_visible", it) }
+
+            composeRule.onNodeWithText("Academy").performClick()
+            composeRule.onNodeWithText("OFFLINE RUST ACADEMY").assertIsDisplayed()
+            composeRule.onAllNodesWithContentDescription("Bellatrix, a black cat with violet eyes")
+                .assertCountEquals(0)
+            composeRule.waitForIdle()
+            repeat(3) { QuicksilverProbe.observeIdleWindow("academy_bellatrix_absent", it) }
+
+            composeRule.onNodeWithText("Bellatrix").performClick()
+            composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
+            try {
+                scenario.moveToState(Lifecycle.State.CREATED)
+                assertEquals(Lifecycle.State.CREATED, scenario.state)
+                repeat(3) { QuicksilverProbe.observeIdleWindow("bellatrix_activity_stopped", it) }
+            } finally {
+                scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+            composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
+        }
     }
 
     @Test

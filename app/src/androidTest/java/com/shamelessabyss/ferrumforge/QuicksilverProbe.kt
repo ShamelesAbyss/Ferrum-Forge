@@ -3,6 +3,8 @@ package com.shamelessabyss.ferrumforge
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.FrameMetrics
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +22,22 @@ internal object QuicksilverProbe {
     }
 
     fun artGcCount(): Long? = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull()
+
+    fun observeIdleWindow(stage: String, index: Int) {
+        // The instrumentation thread sleeps; do not emit any frames or wake a worker just to sample.
+        val memBefore = Debug.MemoryInfo().also(Debug::getMemoryInfo)
+        val gcBefore = artGcCount()
+        val startWall = SystemClock.elapsedRealtime()
+        val startCpu = Process.getElapsedCpuTime()
+        Thread.sleep(10_000)
+        val cpu = Process.getElapsedCpuTime() - startCpu
+        val wall = SystemClock.elapsedRealtime() - startWall
+        val gcAfter = artGcCount()
+        val memAfter = Debug.MemoryInfo().also(Debug::getMemoryInfo)
+        val gc = if (gcBefore != null && gcAfter != null) gcAfter - gcBefore else -1
+        Log.i(TAG, "idle,$stage,$index,$wall,$cpu,${memBefore.totalPss},${memAfter.totalPss}," +
+            "${memAfter.dalvikPss},${memAfter.nativePss},$gc")
+    }
 
     fun forgeFrameExperiment(
         activity: MainActivity,
