@@ -55,3 +55,14 @@ Three sequential JVM runs for each revision with the same enhanced harness and w
 
 
 The unchanged-highlight measurement is the cached same-object fast path, not whole-frame timing. The post-edit change still scans the full source; these runs do not establish a reliable improvement there. The JVM editor suite passed 23 tests, including two added regressions for annotation and text invalidation, offset stability, and preserving edit checks. Android verification is tracked on the PR.
+
+## Controlled Android UI and WASI probes
+
+On the Quicksilver branch, the existing API 36 test suite opts into extra observations in the existing project/editor and execution tests. The CI APK and production sources are unchanged by these probes.
+
+- Open the app-private project once and record click-to-editor-semantics time. Alternate two already-open tabs 12 times and verify each exact file before recording click-to-asserted-source time.
+- Load a fixed ~80-function document, edit it through Compose's test input, and check the complete expected source after each of 16 insertions. Record test input-to-semantics latency separately from Android Window frame duration. Neither includes physical keyboard dispatch, and frame duration is not input-to-photon; record refresh rate and lost listener callbacks with the data.
+- Record ART's process GC count delta over that editor observation window. It is not a sustained GC frequency.
+- Execute the pinned real Rust `smoke` and `nonzero` WASI modules via the same application executor: five warm-ups and 30 measured runs per fixture, checking exit status and smoke output. This wall time includes dispatch, validation, JNI loading, instantiation, execution and result delivery. It does not isolate any individual native stage. No sandbox or execution settings changed.
+
+The emulator artifact includes raw `validation-logcat/quicksilver-baseline/instrumentation-metrics.txt`. Rows carry operation, zero-based sample index, workload size (UTF-16 units for editor operations; module bytes for WASI), and elapsed ns. Frame rows carry no workload size and use 0. Use medians and nearest-rank p95 over complete multi-sample groups only; a single project open is a smoke observation.

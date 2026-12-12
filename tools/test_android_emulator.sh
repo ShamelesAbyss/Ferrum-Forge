@@ -36,6 +36,7 @@ adb reverse tcp:8787 tcp:8787
 result=0
 timeout --kill-after=15s 20m ./gradlew --no-daemon --stacktrace --console=plain connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.ferrumResizeEmulator=true \
+  -Pandroid.testInstrumentationRunnerArguments.ferrumPerfProbe="${FERRUM_CAPTURE_BASELINE:-false}" \
   -Pandroid.testInstrumentationRunnerArguments.ferrumBackendUrl=http://localhost:8787 \
   -Pandroid.testInstrumentationRunnerArguments.ferrumBackendToken="${FERRUM_TEST_TOKEN:?Test-only compiler token required}" || result=$?
 if (( result != 0 )); then
@@ -43,6 +44,10 @@ if (( result != 0 )); then
     echo "::error::Android instrumentation exceeded its 20-minute budget; inspect emulator diagnostics."
   fi
   exit "$result"
+fi
+if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
+  timeout 15s adb logcat -d -v raw -s FerrumPerf:I '*:S' > "$log_dir/quicksilver-baseline/instrumentation-metrics.txt"
+  python3 tools/perf/summarize-android.py "$log_dir/quicksilver-baseline" --require-probes > "$log_dir/quicksilver-baseline/summary.csv"
 fi
 mkdir -p app/build/validation-screenshots/instrumented
 for name in academy-compact editor-compact terminal-compact bellatrix-compact projects-compact \

@@ -174,7 +174,13 @@ class MainActivityUiTest {
                 composeRule.onAllNodesWithText("Open src/main.rs in Forge")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
+            val openProject = composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo()
+            val startOpen = System.nanoTime()
+            openProject.performClick()
+            if (QuicksilverProbe.enabled) {
+                composeRule.onNodeWithText("Write Rust source").fetchSemanticsNode()
+                QuicksilverProbe.sample("forge_project_open_to_semantics", 0, System.nanoTime() - startOpen, originalSource.length)
+            }
             composeRule.onNodeWithText("New file").performScrollTo().performClick()
             composeRule.onNodeWithText("Relative file path").performTextInput("src/notes.rs")
             composeRule.onNodeWithText("Create").performClick()
@@ -214,6 +220,32 @@ class MainActivityUiTest {
             assertEquals(addedSource, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             assertEquals(originalSource, originalFile.readText())
             composeRule.waitUntil(timeoutMillis = 10_000) { addedFile.readText() == addedSource }
+            if (QuicksilverProbe.enabled) {
+                repeat(12) { index ->
+                    val source = if (index % 2 == 0) originalSource else addedSource
+                    val label = if (index % 2 == 0) "Open tab src/main.rs" else "Open tab src/notes.rs"
+                    val start = System.nanoTime()
+                    selectTab(label, source)
+                    QuicksilverProbe.sample("forge_tab_to_asserted_source", index, System.nanoTime() - start, source.length)
+                }
+                val baseline = buildString {
+                    repeat(80) { i -> appendLine("fn tally_$i(n: u64) -> u64 { n + $i }") }
+                    appendLine("fn main() {}")
+                }
+                editor.performScrollTo().performTextReplacement(baseline)
+                editor.performSemanticsAction(SemanticsActions.RequestFocus)
+                QuicksilverProbe.forgeFrameExperiment(composeRule.activity, composeRule::waitForIdle) {
+                    repeat(16) { index ->
+                        editor.performTextInputSelection(TextRange(index + 3))
+                        val start = System.nanoTime()
+                        editor.performTextInput("x")
+                        val actual = editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+                        val elapsed = System.nanoTime() - start
+                        assertEquals(baseline.substring(0, 3) + "x".repeat(index + 1) + baseline.substring(3), actual)
+                        QuicksilverProbe.sample("forge_input_to_semantics", index, elapsed, actual.length)
+                    }
+                }
+            }
         } finally {
             project.deleteRecursively()
         }
