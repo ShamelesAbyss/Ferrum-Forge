@@ -60,17 +60,22 @@ jobs:
           python3 first/tools/check_apk_reproducibility.py \
             first/app/build/outputs/apk/release/app-release-unsigned.apk \
             independent-longer-source-checkout/app/build/outputs/apk/release/app-release-unsigned.apk
+      # A failed build must not leave an empty report for the next attempt.
       - name: Record each entry and ZIP layout without retaining the APK
-        if: always()
         run: |
+          set -euo pipefail
+          report="$(mktemp ./apk-manifest.XXXXXX)"
+          trap 'rm -f "$report"' EXIT
           python3 first/tools/check_apk_reproducibility.py --manifest \
-            first/app/build/outputs/apk/release/app-release-unsigned.apk > apk-manifest.json
+            first/app/build/outputs/apk/release/app-release-unsigned.apk > "$report"
+          python3 -m json.tool "$report" >/dev/null
+          mv "$report" apk-manifest.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
         with:
           name: apk-manifest-${{ matrix.runner }}
           path: apk-manifest.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
   compare:
     needs: rebuild
