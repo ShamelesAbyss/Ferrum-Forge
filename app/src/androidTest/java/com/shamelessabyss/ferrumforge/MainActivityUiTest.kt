@@ -344,6 +344,27 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun editingAndReturningToHydratedDraftStillPersistsBothChanges() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val draft = File(context.filesDir, "drafts/main.rs")
+        val original = runBlocking { LocalProjectStore.readDraft(context) }
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == original
+        }
+        val edited = original + "\n// save this new line"
+        editor.performScrollTo().performTextReplacement(edited)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            draft.isFile && draft.readText() == edited
+        }
+        editor.performTextReplacement(original)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            draft.isFile && draft.readText() == original
+        }
+    }
+
+    @Test
     fun forgeCompletionAndIndentCanBeUndone() {
         composeRule.onNodeWithText("Forge").performClick()
         val editor = composeRule.onNodeWithText("Write Rust source")

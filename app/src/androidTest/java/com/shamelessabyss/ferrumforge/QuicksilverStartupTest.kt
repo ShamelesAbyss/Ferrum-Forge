@@ -46,6 +46,7 @@ class QuicksilverStartupTest {
                         "startup_draft_inode_changed", index, observedNanos,
                         if (replacement) 1 else 0
                     )
+                    check(!replacement) { "Untouched Academy startup rewrote the saved draft" }
                 }
             }
         } finally {

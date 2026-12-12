@@ -202,11 +202,14 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var draftLoadAttempt by rememberSaveable { mutableIntStateOf(0) }
     val routeStateHolder = rememberSaveableStateHolder()
     val editorSessions = remember { EditorSessions() }
+    // Transient: restored state may include edits never written by the old Activity.
+    var untouchedHydratedDraft by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(context, draftLoadAttempt) {
         if (!draftLoaded) {
             if (activeProjectFolder == null && editorText == STARTER_SOURCE) {
                 runCatching { LocalProjectStore.readDraft(context) }
                     .onSuccess {
+                        untouchedHydratedDraft = it
                         editorText = it
                         draftLoaded = true
                         saveMessage = "Draft loaded locally"
@@ -222,6 +225,9 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
         val targetFolder = activeProjectFolder
         val targetFile = activeProjectFile
         val sourceToSave = editorText
+        if (targetFolder == null && sourceToSave == untouchedHydratedDraft) return@LaunchedEffect
+        // Never skip based on the old hydration value again, even after undo or a failed write.
+        untouchedHydratedDraft = null
         kotlinx.coroutines.delay(450)
         saveMessage = try {
             persistEditorSource(context, targetFolder, targetFile, sourceToSave)

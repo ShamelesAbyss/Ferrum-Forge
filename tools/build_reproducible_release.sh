@@ -16,19 +16,18 @@ status=0
 if (( status == 0 )); then
   exit 0
 fi
-# Recovery is scoped to the one proven Maven Central throttle and version.
-group_path=org/apache/groovy/groovy/4.0.29
-stem=groovy-4.0.29
-if ! grep -Fq "Could not GET 'https://repo.maven.apache.org/maven2/$group_path/$stem.pom'" "$log" ||
+# Only the proven Groovy artifact/BOM rate limit can enter this recovery path.
+if ! grep -Eq "Could not GET 'https://repo\.maven\.apache\.org/maven2/org/apache/groovy/groovy(-bom)?/4\.0\.29/groovy(-bom)?-4\.0\.29\.pom'" "$log" ||
    ! grep -Fq 'Received status code 429 from server: Too Many Requests' "$log"; then
   exit "$status"
 fi
-echo "::warning::Maven Central rate-limited locked Groovy 4.0.29. Rebuilding once with SHA-256-verified Gradle cache or the Google-hosted Central mirror."
+echo "::warning::Maven Central rate-limited locked Groovy 4.0.29. Rebuilding once with SHA-256-verified Groovy and BOM files."
 maven_cache="$temp/repository"
-asset_dir="$maven_cache/$group_path"
-gradle_store="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.apache.groovy/groovy/4.0.29"
-mkdir -p "$asset_dir"
-while read -r digest file; do
+while read -r digest module file; do
+  group_path="org/apache/groovy/$module/4.0.29"
+  asset_dir="$maven_cache/$group_path"
+  gradle_store="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.apache.groovy/$module/4.0.29"
+  mkdir -p "$asset_dir"
   target="$asset_dir/$file"
   # Cache contents, directory names and remote responses are not trusted.
   for cached in "$gradle_store"/*/"$file"; do
@@ -40,15 +39,17 @@ while read -r digest file; do
     fi
   done
   if [[ ! -f "$target" ]]; then
-    # Fetch only the three pinned files; default Maven repositories are unchanged.
+    # Fetch only these five pinned files; default Maven repositories are unchanged.
     # https://docs.cloud.google.com/docs/buildpacks/java#configure_the_maven_central_mirror
     curl --proto '=https' --fail --silent --show-error --retry 2 --retry-delay 10 --retry-max-time 50 --max-time 20 \
       "https://maven-central.storage-download.googleapis.com/maven2/$group_path/$file" -o "$target"
   fi
   printf '%s  %s\n' "$digest" "$target" | sha256sum --check --strict
 done <<'CHECKSUMS'
-0b8acbf9063b27e6cc7cda1654311d42cba3b4cf034e7ae1487e1ad962f92eb8  groovy-4.0.29.pom
-e7af04464263212199236dd8f136a2ef56662654ff9125fe3573f1968b147738  groovy-4.0.29.module
-16b1259f5404bc43bf066556e043769b1f7570b2ca23fdaf169f12499677e936  groovy-4.0.29.jar
+0b8acbf9063b27e6cc7cda1654311d42cba3b4cf034e7ae1487e1ad962f92eb8  groovy  groovy-4.0.29.pom
+e7af04464263212199236dd8f136a2ef56662654ff9125fe3573f1968b147738  groovy  groovy-4.0.29.module
+16b1259f5404bc43bf066556e043769b1f7570b2ca23fdaf169f12499677e936  groovy  groovy-4.0.29.jar
+c24277dec93f146bcda25f5ae4391d6527e384e2132efa32184c1e852b42bca9  groovy-bom  groovy-bom-4.0.29.pom
+2392853c20ff3b7474791d66f831909f25396cb397cf63bf15e1998a5c0b82fc  groovy-bom  groovy-bom-4.0.29.module
 CHECKSUMS
 FERRUM_CI_VERIFIED_GROOVY_REPO="$maven_cache" "${command[@]}" :app:clean "${tasks[@]}"

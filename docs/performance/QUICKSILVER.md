@@ -138,3 +138,12 @@ fixture asserts the resulting bytes are identical and restores its original
 state. The raw fields are observation index, replacement flag (1 or 0), and
 elapsed nanoseconds after Activity resume. This is not process cold startup,
 filesystem latency in isolation, or a throughput metric.
+
+The measurement-only [Android run 48945302284](https://github.com/ShamelesAbyss/Ferrum-Forge/actions/runs/48945302284)
+observed a byte-identical atomic replacement on all three launches, 303–403 ms
+after the Activity resumed. The new guard only skips the untouched initial
+draft. The first real edit clears the guard before the debounce, so returning
+to the original text after an edit still saves. Restored Activity state is
+not eligible for the skip; it may contain pending edits. Manual saves and
+project save paths are unchanged. The after-run checks both the idle file
+identity and the persistence of edited and then restored text.

@@ -21,7 +21,10 @@ dependencyResolutionManagement {
                         url = uri(path)
                     }
                 }
-                filter { includeVersion("org.apache.groovy", "groovy", "4.0.29") }
+                filter {
+                    includeVersion("org.apache.groovy", "groovy", "4.0.29")
+                    includeVersion("org.apache.groovy", "groovy-bom", "4.0.29")
+                }
             }
         }
     }
