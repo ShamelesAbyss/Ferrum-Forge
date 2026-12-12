@@ -27,6 +27,9 @@ log_pid=$!
 adb install ci-signed/ferrum-ci-only.apk
 python3 tools/verify_ignition_on_device.py
 adb exec-out screencap -p >app/build/validation-screenshots/academy-api36-signed.png
+if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
+  bash tools/perf/capture-android.sh emulator ci-signed/ferrum-ci-only.apk app/build/validation-logcat/quicksilver-baseline
+fi
 adb uninstall com.shamelessabyss.ferrumforge
 
 adb reverse tcp:8787 tcp:8787

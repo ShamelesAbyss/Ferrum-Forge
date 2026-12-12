@@ -129,6 +129,7 @@ jobs:
     timeout-minutes: 60
     env:
       FERRUM_TEST_TOKEN: ${{ format('ferrum-ci-{0}-{1}-local-only-token', github.run_id, github.run_attempt) }}
+      FERRUM_CAPTURE_BASELINE: ${{ github.head_ref == 'quicksilver/performance' || github.ref_name == 'quicksilver/performance' }}
     steps:
       - name: Assert x86-64 runner architecture
         run: |

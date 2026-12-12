@@ -1,0 +1,34 @@
+# Operation Quicksilver · Performance observatory
+
+Application baseline: [Tempered Steel `4bc28a9`](https://github.com/ShamelesAbyss/Ferrum-Forge/commit/4bc28a97f9eb95518da7a620af693663b02bed84). This measurement-only change does not alter production code, candidate or published APKs, signing, dependencies, artwork, or memorials.
+
+## Host editor baseline
+
+Run from the repository root after populating the locked Android build's Gradle cache:
+
+```sh
+GRADLE_USER_HOME="$HOME/.gradle" bash tools/perf/run-editor-host.sh > editor.csv
+```
+
+The script compiles the unmodified application editor implementation with the pinned Kotlin and Compose artifacts already in the Gradle cache. Host Linux x86-64, OpenJDK 21.0.13.1, JVM heap 256–512 MiB, one process, 50 warm-ups and 120 timed operations per workload and metric; median and nearest-rank p95. Synthetic Rust source has repeated functions, nested comments, raw strings, and Unicode; 5,347, 52,799 and 397,399 UTF-16 code units. Keep the same JVM, fixture, and host; compare multiple isolated runs before deciding whether a change helps. These timings are not Android typing, input-to-frame, or device GPU measurements.
+
+[Measured host samples, aggregated](host-baseline-4bc28a9.csv). Search and replacement use the same literal, case-insensitive paths used by Forge. The delimiter metric is the editor's pure input transform only. “Highlight unchanged” feeds the same annotated source; “highlight after edit” alternates two sources differing at a single character. These probes intentionally exclude input dispatch, composition, layout, and drawing.
+
+## Android capture
+
+CI runs the baseline capture on the Quicksilver branch only: use the same API 36 x86-64 emulator and the existing checked CI-only signed APK. The tool compares the exact installed standalone APK bytes before collecting 12 force-stopped starts and 12 background resumes. Use `LaunchState` where Android emits it; label absent/unexpected states as unknown, not as hot or cold. These iterations establish process-cold startup, not cold disk-cache startup. Warm process-retained activity recreation is separate; this script does not measure it. The output includes the installed base APK length, raw startup frame data, background CPU snapshot and foreground/background memory snapshots. Keep captures sensitive if the device has other apps installed; system CPU data contains process names. Do not compare emulator numbers to the Pixel.
+
+For a dedicated device with an already-installed and matching standalone test APK:
+
+```sh
+ANDROID_SERIAL=DEVICE bash tools/perf/capture-android.sh physical /path/to/same.apk new-output-directory
+```
+
+The script force-stops only Ferrum Forge, briefly sends Home, and resets app frame counters; it does not install, clear data, change settings, or use a production key.
+
+## Outstanding M1
+
+- Validate and aggregate actual CI emulator captures. Add warm startup with activity recreation, not a relabeled hot resume.
+- Drive fixed typing, scrolling and project/file switches for input-to-frame and frame timing. Preserve raw traces with runtime, refresh rate, fixture and sample count; don't infer percentiles from a single FPS counter.
+- Measure real WASI validation/load/run and cancellation separately, plus GC and sustained idle CPU. Current memory and CPU snapshots are not sustained measurements, and base APK bytes exclude installed app data.
+- Record a Pixel cover/unfolded acceptance run separately once hardware is available. No claimed battery, startup or UI performance gains yet.
