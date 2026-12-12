@@ -897,6 +897,41 @@ private fun ForgePage(
                         TextButton(onClick = { replaceAllMatches() }, enabled = searchMatches.isNotEmpty() && !isFileSwitching) { Text("Replace all") }
                     }
                 }
+                // Keep the choices by the editor header, not beneath the tall text field.
+                // The first choice starts at the left edge even on a narrow cover display.
+                TextButton(
+                    onClick = { completionVisible = !completionVisible },
+                    enabled = isDraftReady && !isFileSwitching
+                ) { Text(if (completionVisible) "Hide completions" else "Suggest completions") }
+                if (completionVisible) {
+                    if (completions.isEmpty()) {
+                        Text(
+                            "Type the start of a Rust keyword or common name. Suggestions aren't type-checked.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            completions.forEach { completion ->
+                                TextButton(
+                                    onClick = {
+                                        val before = editorSession.value
+                                        val after = completion.apply(before)
+                                        if (after.text != before.text) {
+                                            applyEditorValue(after)
+                                            completionVisible = false
+                                            editorFocusRequester.requestFocus()
+                                        }
+                                    },
+                                    enabled = isDraftReady && !isFileSwitching,
+                                    modifier = Modifier.testTag("rust-completion-${completion.term}")
+                                ) { Text(completion.term, fontFamily = FontFamily.Monospace) }
+                            }
+                        }
+                    }
+                }
                 if (editorLimitError) {
                     Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
@@ -959,24 +994,6 @@ private fun ForgePage(
                 }
                 if (editorLineCount > MAX_RENDERED_EDITOR_LINE_NUMBERS) {
                     Text("Line-number gutter is capped at $MAX_RENDERED_EDITOR_LINE_NUMBERS lines for responsiveness.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        onClick = { completionVisible = !completionVisible },
-                        enabled = isDraftReady && !isFileSwitching
-                    ) { Text(if (completionVisible) "Hide completions" else "Suggest completions") }
-                    completions.forEach { completion ->
-                        TextButton(onClick = {
-                            applyEditorValue(completion.apply(editorValue))
-                            completionVisible = false
-                            editorFocusRequester.requestFocus()
-                        }) { Text(completion.term, fontFamily = FontFamily.Monospace) }
-                    }
-                }
-                if (completionVisible && completions.isEmpty()) {
-                    Text("Type the start of a Rust keyword or common name. Suggestions aren't type-checked.",
-                        style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { undoEditorChange() }, enabled = editorSession.canUndo && isDraftReady && !isFileSwitching) { Text("Undo") }

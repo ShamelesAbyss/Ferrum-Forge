@@ -442,11 +442,16 @@ private val completionTerms = listOf(
     "use", "Vec", "where", "while"
 )
 
-internal data class RustCompletion(val prefixStart: Int, val caret: Int, val term: String) {
+internal data class RustCompletion(
+    val prefixStart: Int,
+    val caret: Int,
+    val term: String,
+    private val prefix: String
+) {
     fun apply(value: TextFieldValue): TextFieldValue {
         if (value.selection != TextRange(caret) || value.composition != null ||
             prefixStart !in 0 until caret || caret > value.text.length ||
-            !term.startsWith(value.text.substring(prefixStart, caret))) return value
+            value.text.substring(prefixStart, caret) != prefix) return value
         return TextFieldValue(value.text.replaceRange(prefixStart, caret, term),
             TextRange(prefixStart + term.length))
     }
@@ -464,5 +469,5 @@ internal fun rustCompletions(value: TextFieldValue): List<RustCompletion> {
     val prefix = source.substring(start, caret)
     val matches = completionTerms.filter { it.length > prefix.length && it.startsWith(prefix) }.take(4)
     if (matches.isEmpty() || editorContext(source, caret) != null) return emptyList()
-    return matches.map { RustCompletion(start, caret, it) }
+    return matches.map { RustCompletion(start, caret, it, prefix) }
 }

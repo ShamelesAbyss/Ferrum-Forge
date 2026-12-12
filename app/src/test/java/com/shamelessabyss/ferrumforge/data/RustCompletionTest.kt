@@ -15,6 +15,16 @@ class RustCompletionTest {
         assertEquals(TextRange(10), after.selection)
     }
 
+    @Test fun ignoresACompletionAfterTheCaretOrSourceHasChanged() {
+        val original = TextFieldValue("prin", TextRange(4))
+        val completion = rustCompletions(original).single()
+        val changed = TextFieldValue("scan", TextRange(4))
+        val composing = original.copy(composition = TextRange(1, 4))
+        assertEquals(changed, completion.apply(changed))
+        assertEquals(original.copy(selection = TextRange(1)), completion.apply(original.copy(selection = TextRange(1))))
+        assertEquals(composing, completion.apply(composing))
+    }
+
     @Test fun doesNotOfferSuggestionsInCommentsLiteralsRawNamesOrSelections() {
         listOf("// prin", "r#prin", "\"prin", "r#\"prin", "name.prin", "/* prin").forEach {
             assertTrue(it, rustCompletions(TextFieldValue(it, TextRange(it.length))).isEmpty())

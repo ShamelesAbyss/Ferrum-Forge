@@ -264,7 +264,7 @@ class MainActivityUiTest {
         editor.performScrollTo().performTextReplacement("prin")
         editor.performTextInputSelection(TextRange(4))
         composeRule.onNodeWithText("Suggest completions").performScrollTo().performClick()
-        composeRule.onNodeWithText("println!", substring = false).performClick()
+        composeRule.onNodeWithTag("rust-completion-println!").performScrollTo().assertIsDisplayed().performClick()
         fun source() = editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         assertEquals("println!", source())
         // Input dispatch goes to the focused node, not the node used to call performKeyInput.
