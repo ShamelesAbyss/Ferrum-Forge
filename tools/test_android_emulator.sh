@@ -35,17 +35,40 @@ if python3 tools/verify_ignition_on_device.py; then
 else
   smoke_status=$?
   timeout 10s adb shell dumpsys window > "$log_dir/signed-smoke-first-window.txt" || true
-  # Runner 150490248135 displayed Ferrum underneath a focus-stealing Launcher3 ANR.
-  # Recover only this verified infrastructure failure on an emulator, once.
-  if [[ "$(timeout 10s adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]] ||
-     ! grep -Eq 'mCurrentFocus=.*Application Not Responding: com\.android\.launcher3[}]' "$log_dir/signed-smoke-first-window.txt"; then
+  # Retry the exact smoke check only for a focused, proven emulator OS blocker.
+  if [[ "$(timeout 10s adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]]; then
     exit "$smoke_status"
   fi
-  echo "::warning::Launcher3 ANR obscured the signed smoke test. Restarting the emulator launcher once."
-  timeout 10s adb shell am force-stop com.android.launcher3
-  timeout 20s adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME \
-    > "$log_dir/launcher-recovery.txt"
-  grep -q 'Status: ok' "$log_dir/launcher-recovery.txt"
+  first_window="$log_dir/signed-smoke-first-window.txt"
+  if grep -Eq 'mCurrentFocus=.*Application Not Responding: com\.android\.launcher3[}]' "$first_window"; then
+    echo "::warning::Launcher3 ANR obscured the signed smoke test. Restarting the emulator launcher once."
+    timeout 10s adb shell am force-stop com.android.launcher3
+    timeout 20s adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME \
+      > "$log_dir/launcher-recovery.txt"
+    grep -q 'Status: ok' "$log_dir/launcher-recovery.txt"
+  elif grep -Eq 'mCurrentFocus=.*Application Not Responding: com\.android\.systemui[}]' "$first_window" &&
+       grep -Eq 'mFocusedApp=.*com\.shamelessabyss\.ferrumforge/\.MainActivity' "$first_window"; then
+    echo "::warning::System UI ANR obscured Ferrum. Rebooting this CI emulator once without clearing data."
+    # A reboot also clears logcat. Keep the actual first-failure log.
+    timeout 15s adb logcat -b all -d -v threadtime > "$log_dir/signed-smoke-first-logcat.txt" || true
+    old_boot="$(timeout 10s adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
+    [[ "$old_boot" =~ ^[a-f0-9-]{36}$ ]]
+    timeout 20s adb reboot
+    boot_ready=false
+    for ((attempt = 0; attempt < 30; attempt++)); do
+      new_boot="$(timeout 4s adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)"
+      if [[ "$new_boot" =~ ^[a-f0-9-]{36}$ && "$new_boot" != "$old_boot" &&
+            "$(timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+        boot_ready=true
+        break
+      fi
+      sleep 2
+    done
+    [[ "$boot_ready" == true ]]
+    timeout 10s adb shell input keyevent 82
+  else
+    exit "$smoke_status"
+  fi
   python3 tools/verify_ignition_on_device.py
 fi
 adb exec-out screencap -p >app/build/validation-screenshots/academy-api36-signed.png
