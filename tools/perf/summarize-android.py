@@ -17,10 +17,12 @@ def rows(capture):
         report = file.read_text()
         state = re.search(r"^LaunchState:\s+(COLD|WARM|HOT)\s*$", report, re.M)
         elapsed = re.search(r"^TotalTime:\s+(\d+)\s*$", report, re.M)
-        if not (state and elapsed):
+        expected = file.name.split("-", 1)[0]
+        same_process = re.search(r"^SameProcess: yes\s*$", report, re.M)
+        if not (state and elapsed and state[1].lower() == expected and (expected != "warm" or same_process)):
             unclassified += 1
             continue
-        launches.setdefault(state[1].lower(), []).append(int(elapsed[1]))
+        launches.setdefault(expected, []).append(int(elapsed[1]))
     for state, samples in sorted(launches.items()):
         yield statistic(f"start_{state}", "ms", samples)
     if unclassified:

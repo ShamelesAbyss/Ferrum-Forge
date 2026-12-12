@@ -51,6 +51,9 @@ fun main() {
         val before = TextFieldValue(source, TextRange(mark))
         val incoming = TextFieldValue(source.replaceRange(mark, mark, "("), TextRange(mark + 1))
         val letter = TextFieldValue(source.replaceRange(mark, mark, "x"), TextRange(mark + 1))
+        check(rustLineCount(source) == source.lineSequence().count())
+        measure(label, "line_count_original", source.length) { source.lineSequence().count() }
+        measure(label, "line_count_scan", source.length) { rustLineCount(source) }
         measure(label, "lex", source.length) { RustSyntax.tokens(source) }
         measure(label, "highlight_unchanged_text", source.length) { filter.filter(first) }
         measure(label, "highlight_after_edit", source.length) { filter.filter(if (it % 2 == 0) other else first) }

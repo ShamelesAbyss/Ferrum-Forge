@@ -395,6 +395,17 @@ internal fun indentRustSelection(value: TextFieldValue, outdent: Boolean): TextF
     return TextFieldValue(updated.toString(), TextRange(map(selection.start), map(selection.end)))
 }
 
+/** Match Kotlin lines(): CRLF is one break; lone CR and LF count too. */
+internal fun rustLineCount(source: String): Int {
+    var lines = 1
+    var previousWasCr = false
+    for (ch in source) {
+        if (ch == '\r' || ch == '\n' && !previousWasCr) lines++
+        previousWasCr = ch == '\r'
+    }
+    return lines
+}
+
 internal data class RustSearchMatch(val start: Int, val end: Int)
 
 internal fun findRustSearchMatches(source: String, query: String, caseSensitive: Boolean = false): List<RustSearchMatch> {

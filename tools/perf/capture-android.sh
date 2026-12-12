@@ -38,8 +38,22 @@ for i in $(seq 1 12); do
   run shell am start -W -n "$component" >"$out/cold-$i.txt"
   grep -q 'Status: ok' "$out/cold-$i.txt"
   run shell input keyevent KEYCODE_HOME
+  sleep 1 # Allow the launcher transition to settle before requesting a hot resume.
   run shell am start -W -n "$component" >"$out/hot-$i.txt"
   grep -q 'Status: ok' "$out/hot-$i.txt"
+done
+# Request a new Activity with the existing process. Android's classification and
+# process identity both have to agree before this is counted as a warm start.
+for i in $(seq 1 12); do
+  before="$(run shell pidof "$package" | tr -d '\r')"
+  run shell am start -W -f 0x10008000 -n "$component" >"$out/warm-$i.txt"
+  grep -q 'Status: ok' "$out/warm-$i.txt"
+  after="$(run shell pidof "$package" | tr -d '\r')"
+  if [[ -n "$before" && "$before" == "$after" ]]; then
+    printf '\nSameProcess: yes\n' >>"$out/warm-$i.txt"
+  else
+    printf '\nSameProcess: no\n' >>"$out/warm-$i.txt"
+  fi
 done
 sleep 10
 run shell dumpsys meminfo "$package" >"$out/academy-foreground-meminfo.txt"

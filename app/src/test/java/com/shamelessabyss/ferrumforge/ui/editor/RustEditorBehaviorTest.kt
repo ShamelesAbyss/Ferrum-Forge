@@ -13,6 +13,25 @@ import org.junit.Test
 
 class RustEditorBehaviorTest {
     @Test
+    fun lineCountMatchesKotlinForMixedAndTrailingLineEndings() {
+        val fixtures = listOf("", "single", "\n", "\r", "\r\n", "\r\r\n",
+            "let café = 42;\r\n\n// 𐐀\r\n", "a\r\nb\rc\n")
+        for (source in fixtures) assertEquals(source.lineSequence().count(), rustLineCount(source))
+        // Exercise all short mixtures rather than assuming every newline is LF.
+        val chars = charArrayOf('x', '\r', '\n')
+        repeat(243) { seed ->
+            var digits = seed
+            val source = buildString {
+                repeat(5) {
+                    append(chars[digits % chars.size])
+                    digits /= chars.size
+                }
+            }
+            assertEquals(source.lineSequence().count(), rustLineCount(source))
+        }
+    }
+
+    @Test
     fun highlightsRustTokensWithoutTreatingCommentOrStringContentsAsCode() {
         val source = "fn main() { let value: i32 = 42; println!(\"fn let\"); /* fn /* nested */ let */ }"
 

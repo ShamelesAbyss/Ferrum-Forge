@@ -16,7 +16,7 @@ The script compiles the unmodified application editor implementation with the pi
 
 ## Android capture
 
-CI runs the baseline capture on the Quicksilver branch only: use the same API 36 x86-64 emulator and the existing checked CI-only signed APK. The tool compares the exact installed standalone APK bytes before collecting 12 force-stopped starts and 12 background resumes. Use `LaunchState` where Android emits it; label absent/unexpected states as unknown, not as hot or cold. These iterations establish process-cold startup, not cold disk-cache startup. Warm process-retained activity recreation is separate; this script does not measure it. The output includes the installed base APK length, raw startup frame data, background CPU snapshot and foreground/background memory snapshots. Keep captures sensitive if the device has other apps installed; system CPU data contains process names. Do not compare emulator numbers to the Pixel.
+CI runs the baseline capture on the Quicksilver branch only: use the same API 36 x86-64 emulator and the existing checked CI-only signed APK. The tool compares the exact installed standalone APK bytes before collecting 12 force-stopped starts and 12 background resumes. Use `LaunchState` where Android emits it; label absent/unexpected states as unknown, not as hot or cold. These iterations establish process-cold startup, not cold disk-cache startup. Warm process-retained activity recreation is separate and was not measured in the first capture. The output includes the installed base APK length, raw startup frame data, background CPU snapshot and foreground/background memory snapshots. Keep captures sensitive if the device has other apps installed; system CPU data contains process names. Do not compare emulator numbers to the Pixel.
 
 For a dedicated device with an already-installed and matching standalone test APK:
 
@@ -66,3 +66,23 @@ On the Quicksilver branch, the existing API 36 test suite opts into extra observ
 - Execute the pinned real Rust `smoke` and `nonzero` WASI modules via the same application executor: five warm-ups and 30 measured runs per fixture, checking exit status and smoke output. This wall time includes dispatch, validation, JNI loading, instantiation, execution and result delivery. It does not isolate any individual native stage. No sandbox or execution settings changed.
 
 The emulator artifact includes raw `validation-logcat/quicksilver-baseline/instrumentation-metrics.txt`. Rows carry operation, zero-based sample index, workload size (UTF-16 units for editor operations; module bytes for WASI), and elapsed ns. Frame rows carry no workload size and use 0. Use medians and nearest-rank p95 over complete multi-sample groups only; a single project open is a smoke observation.
+
+### First measured emulator interaction and execution baseline
+
+[Android CI run 48923928294](https://github.com/ShamelesAbyss/Ferrum-Forge/actions/runs/48923928294) produced [these observation files](emulator-b0f7705/) on API 36 x86-64 at 60 Hz. In this run, the 16 synthetic text inputs took 172.0 ms median / 239.3 ms p95 to reach readable Compose semantics, including test framework waits. Seventeen observed Window frames were 34.7 ms median / 51.5 ms p95 (zero listener callbacks reported dropped; that is not the dropped-frame rate). The 12 tab changes took 166.7 ms median / 200.4 ms p95 to confirm exact source, including test-driver overhead. The single project opening was 280.2 ms and not a percentile. ART reported nine collections during the edit observation window; this is not an idle GC rate. The WASI smoke module took 49.9 ms median / 51.6 ms p95 through the complete app executor; the nonzero-exit fixture took 47.2 ms / 48.8 ms (30 samples each). These are reference observations, not comparisons against an earlier identical instrumentation run, and not Pixel performance.
+
+Startup capture now inserts a one-second settle after Home and requests a separate retained-process activity launch. A warm result only counts when Android explicitly reports WARM and the process ID is unchanged. Do not combine this changed protocol with prior resume samples.
+
+### Mercury / Velocity: one shared line count
+
+Previously the editor and status label independently ran the line sequence, including on cursor-only recomposition. Both now share one count remembered by source. The allocation-free scan preserves empty input, trailing blank lines, CRLF and lone CR/LF. The 24-test JVM editor suite passed, including exhaustive short CR/LF/text mixtures.
+
+Median of three JVM run medians and run p95s, 120 observations per operation each. Original column measures one pass of the previous Kotlin operation, not both previous call sites. This does not measure Compose layout or painting.
+
+| Fixture | Original median / p95 | Scan median / p95 |
+| --- | ---: | ---: |
+| small | 18.38 / 45.71 µs | 39.52 / 61.95 µs |
+| medium | 67.82 / 129.28 µs | 16.35 / 37.35 µs |
+| large | 258.43 / 370.16 µs | 122.01 / 166.12 µs |
+
+The small scanning median was worse and varied by run; this result does not show an improvement on small changed buffers. Cursor-only recomposition avoids the scan independently of that comparison. [Per-run CSVs](line-count/). The large host stress workload exceeds the current 256 KiB editor limit and is not a supported on-device file-size claim. The emulator editing fixture is separate.

@@ -131,6 +131,7 @@ import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
+import com.shamelessabyss.ferrumforge.ui.editor.rustLineCount
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
 import com.shamelessabyss.ferrumforge.ui.editor.EditorFileKey
@@ -743,7 +744,8 @@ private fun ForgePage(
     val activeSearchIndex = searchMatches.indexOfFirst {
         it.start == editorValue.selection.start && it.end == editorValue.selection.end
     }
-    val editorLineCount = editorValue.text.lineSequence().count()
+    val editorSource = editorValue.text
+    val editorLineCount = remember(editorSource) { rustLineCount(editorSource) }
     val renderedLineCount = editorLineCount.coerceAtMost(MAX_RENDERED_EDITOR_LINE_NUMBERS)
     val colorScheme = MaterialTheme.colorScheme
     val syntaxTransformation = remember(colorScheme) {
@@ -980,7 +982,7 @@ private fun ForgePage(
                 if (editorLimitError) {
                     Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
-                Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$editorLineCount lines · ${editorSource.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Column(
