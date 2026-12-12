@@ -147,3 +147,29 @@ to the original text after an edit still saves. Restored Activity state is
 not eligible for the skip; it may contain pending edits. Manual saves and
 project save paths are unchanged. The after-run checks both the idle file
 identity and the persistence of edited and then restored text.
+
+[Exact Android run 48947266261](https://github.com/ShamelesAbyss/Ferrum-Forge/actions/runs/48947266261)
+passed 39 instrumented tests. Three independent resumed Academy launches
+recorded **zero** replacements within the same 2 s observation windows, versus
+three replacements before. The edit-and-revert test persisted both source
+changes. [After-run rows](featherweight-c09aa7f/draft-writes.csv) retain the
+flags and window lengths. This reduces unnecessary disk writes on opening
+Academy, not a measured cold-launch latency improvement.
+
+### Release handoff: what the performance work established
+
+| Milestone | Evidence and decision |
+| --- | --- |
+| Observatory | Fixed-workload editor, startup, frame, WASI, memory and idle captures. The editor-to-semantics measurement includes test harness waits. |
+| Mercury | Removed repeated unchanged highlight work and the unnecessary normal input scan. Changed-text lexing still scans the document; a rope or incremental lexer remains a separate experiment. |
+| Velocity | Shared one cached line count between editor and status, preserving line endings. No display frame-rate gain is claimed from this change. |
+| Crucible | Removed a redundant native zero-fill while keeping the private copy, validation, interpreter and resource bounds. Repeated same-workload emulator measurements support the median improvement. |
+| Featherweight | Observed and eliminated the untouched draft rewrite. Only existing draft hydration qualifies for the skip; real changes, pending restored state and explicit saves retain their behavior. |
+| Emberlight | The mascot already used a short answer reaction, not an infinite loop. Idle measurements did not justify changing it; no thermal or battery savings are claimed. |
+| Physical foldable | The owner tried the isolated build and approved its appearance. The [Pixel protocol](PIXEL_FOLD_ACCEPTANCE.md) remains available for measured hinge, IME, frame and thermal acceptance; these were not certified here. |
+| Regression checks | Repeatable fixtures, recorded traces and a pinned WASI copy budget. Timing noise is advisory for a single hosted run; malformed or absent evidence fails the probe. |
+| Distribution | The frozen catalog candidate and published Ignition stay available. Quicksilver retains the same production package ID, owner certificate, dependency locks and native ABI/alignment requirements. |
+| Integration | Track the source, exact upgrade smoke, published bytes and certificate through the versioned workflow and release assets. The preview uses a deliberately different package and key. |
+
+No offline compiler, JIT, additional services, or new runtime dependencies
+were added. A source-built on-device Rust compiler remains separate work.
