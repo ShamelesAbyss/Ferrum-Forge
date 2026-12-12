@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,7 +28,10 @@ class WamrExecutionInstrumentedTest {
 
     @Test
     fun executesRustWasiAndCapturesStdoutStderrAndZeroExitStatus() = runBlocking<Unit> {
-        val result = WamrExecutor.execute(fixture("smoke"))
+        val input = fixture("smoke")
+        val original = input.copyOf()
+        val result = WamrExecutor.execute(input)
+        assertArrayEquals("WAMR must not change the caller’s bytes", original, input)
 
         assertEquals("ferrum-forge-wasi-ok\n", result.stdout)
         assertEquals("wasi-stderr-ok\n", result.stderr)

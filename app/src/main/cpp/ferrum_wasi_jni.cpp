@@ -10,11 +10,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <fcntl.h>
 #include <string>
 #include <thread>
-#include <vector>
 
 #include <unistd.h>
 
@@ -224,16 +225,16 @@ bool scanTableSection(const uint8_t* cursor, const uint8_t* end) {
     return cursor == end;
 }
 
-WasmPreflight inspectWasm(const std::vector<uint8_t>& bytes, uint32_t maxMemoryPages) {
+WasmPreflight inspectWasm(const uint8_t* bytes, size_t size, uint32_t maxMemoryPages) {
     WasmPreflight result;
-    if (bytes.size() < 8 || bytes[0] != 0x00 || bytes[1] != 0x61 ||
+    if (size < 8 || bytes[0] != 0x00 || bytes[1] != 0x61 ||
         bytes[2] != 0x73 || bytes[3] != 0x6d || bytes[4] != 0x01 ||
         bytes[5] != 0x00 || bytes[6] != 0x00 || bytes[7] != 0x00) {
         result.error = "Input is not a WebAssembly 1.0 module.";
         return result;
     }
-    const uint8_t* cursor = bytes.data() + 8;
-    const uint8_t* end = bytes.data() + bytes.size();
+    const uint8_t* cursor = bytes + 8;
+    const uint8_t* end = bytes + size;
     uint32_t memoryCount = 0;
     uint32_t importedFunctionCount = 0;
     uint32_t definedFunctionCount = 0;
@@ -464,13 +465,20 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
                           JNI_FALSE, JNI_FALSE, JNI_FALSE);
     }
     FERRUM_PROFILE_START();
-    std::vector<uint8_t> wasm(static_cast<size_t>(moduleSize));
+    const auto byteCount = static_cast<size_t>(moduleSize);
+    // JNI initializes the entire owned buffer before preflight. Avoid zero-filling
+    // it first, but never pin a Java array for guest execution or lend it to WAMR.
+    std::unique_ptr<uint8_t[]> wasm(new (std::nothrow) uint8_t[byteCount]);
+    if (wasm == nullptr) {
+        return makeResult(env, "", "", -1, JNI_FALSE, "Could not copy the WASM module.",
+                          JNI_FALSE, JNI_FALSE, JNI_FALSE);
+    }
     env->GetByteArrayRegion(moduleBytes, 0, moduleSize,
-                            reinterpret_cast<jbyte*>(wasm.data()));
+                            reinterpret_cast<jbyte*>(wasm.get()));
     if (env->ExceptionCheck()) return nullptr;
 
     FERRUM_PROFILE_MARK(0);
-    const WasmPreflight preflight = inspectWasm(wasm, static_cast<uint32_t>(maxMemoryPages));
+    const WasmPreflight preflight = inspectWasm(wasm.get(), byteCount, static_cast<uint32_t>(maxMemoryPages));
     FERRUM_PROFILE_MARK(1);
     if (!preflight.valid) {
         return makeResult(env, "", "", -1, JNI_FALSE, preflight.error,
@@ -531,7 +539,7 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
     if (isCancelled(runId)) {
         error = "Execution was cancelled.";
     } else {
-        module = wasm_runtime_load(wasm.data(), static_cast<uint32_t>(wasm.size()),
+        module = wasm_runtime_load(wasm.get(), static_cast<uint32_t>(byteCount),
                                    errorBuffer, sizeof(errorBuffer));
         FERRUM_PROFILE_MARK(3);
         if (module == nullptr) {
