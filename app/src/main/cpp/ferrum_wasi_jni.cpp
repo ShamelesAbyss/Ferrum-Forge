@@ -18,6 +18,11 @@
 
 #include <unistd.h>
 
+#if defined(FERRUM_WASI_PROFILE)
+#include <android/log.h>
+#include <sys/system_properties.h>
+#endif
+
 namespace {
 constexpr size_t kMaxModuleBytes = 16U * 1024U * 1024U;
 constexpr uint32_t kMaxTableElements = 65536U;
@@ -41,6 +46,48 @@ jlong g_pendingCancellationRunId = 0;
 std::atomic<jlong> g_cancelledRunId{0};
 jclass g_resultClass = nullptr;
 jmethodID g_resultConstructor = nullptr;
+
+#if defined(FERRUM_WASI_PROFILE)
+class WasiRunProfile {
+public:
+    WasiRunProfile() {
+        char value[PROP_VALUE_MAX] = {};
+        enabled = __system_property_get("log.tag.FerrumWasiPerf", value) > 0
+                  && std::strcmp(value, "INFO") == 0;
+        if (enabled) start = previous = Clock::now();
+    }
+
+    void mark(size_t index) {
+        if (!enabled) return;
+        const auto now = Clock::now();
+        elapsed[index] = std::chrono::duration_cast<std::chrono::nanoseconds>(now - previous).count();
+        previous = now;
+    }
+
+    void report(jint moduleBytes, bool hasExitCode) const {
+        if (!enabled || !hasExitCode) return;
+        const auto total = std::chrono::duration_cast<std::chrono::nanoseconds>(previous - start).count();
+        __android_log_print(ANDROID_LOG_INFO, "FerrumWasiPerf",
+                            "wasi_stages,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld",
+                            moduleBytes, elapsed[0], elapsed[1], elapsed[2], elapsed[3],
+                            elapsed[4], elapsed[5], elapsed[6], static_cast<long long>(total));
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    bool enabled = false;
+    Clock::time_point start{};
+    Clock::time_point previous{};
+    long long elapsed[7]{};
+};
+#define FERRUM_PROFILE_START() WasiRunProfile profile
+#define FERRUM_PROFILE_MARK(index) profile.mark(index)
+#define FERRUM_PROFILE_REPORT(bytes, success) profile.report(bytes, success)
+#else
+#define FERRUM_PROFILE_START() ((void)0)
+#define FERRUM_PROFILE_MARK(index) ((void)0)
+#define FERRUM_PROFILE_REPORT(bytes, success) ((void)0)
+#endif
 
 struct Capture {
     explicit Capture(size_t limit) : maxBytes(limit) {}
@@ -416,12 +463,15 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
                           "Memory limit must be between 1 and 2048 WASM pages.",
                           JNI_FALSE, JNI_FALSE, JNI_FALSE);
     }
+    FERRUM_PROFILE_START();
     std::vector<uint8_t> wasm(static_cast<size_t>(moduleSize));
     env->GetByteArrayRegion(moduleBytes, 0, moduleSize,
                             reinterpret_cast<jbyte*>(wasm.data()));
     if (env->ExceptionCheck()) return nullptr;
 
+    FERRUM_PROFILE_MARK(0);
     const WasmPreflight preflight = inspectWasm(wasm, static_cast<uint32_t>(maxMemoryPages));
+    FERRUM_PROFILE_MARK(1);
     if (!preflight.valid) {
         return makeResult(env, "", "", -1, JNI_FALSE, preflight.error,
                           JNI_FALSE, JNI_FALSE, JNI_FALSE);
@@ -467,6 +517,7 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
     }
     std::thread stdoutReader(drainPipe, stdoutPipe[0], &stdoutCapture);
     std::thread stderrReader(drainPipe, stderrPipe[0], &stderrCapture);
+    FERRUM_PROFILE_MARK(2);
 
     std::string error;
     char errorBuffer[512] = {0};
@@ -482,6 +533,7 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
     } else {
         module = wasm_runtime_load(wasm.data(), static_cast<uint32_t>(wasm.size()),
                                    errorBuffer, sizeof(errorBuffer));
+        FERRUM_PROFILE_MARK(3);
         if (module == nullptr) {
             error = errorBuffer[0] ? errorBuffer : "WAMR rejected the WASM module.";
         } else if (isCancelled(runId)) {
@@ -501,6 +553,7 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
             args.max_memory_pages = static_cast<uint32_t>(maxMemoryPages);
             instance = wasm_runtime_instantiate_ex(module, &args, errorBuffer,
                                                     sizeof(errorBuffer));
+            FERRUM_PROFILE_MARK(4);
             if (instance == nullptr) {
                 error = errorBuffer[0] ? errorBuffer : "WAMR could not instantiate the module.";
             } else {
@@ -537,6 +590,7 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
                     watchdog.join();
                     exitCode = static_cast<jint>(wasm_runtime_get_wasi_exit_code(instance));
                     hasExitCode = executed && !timedOut && !isCancelled(runId);
+                    FERRUM_PROFILE_MARK(5);
                     if (!executed) {
                         const char* exception = wasm_runtime_get_exception(instance);
                         if (timedOut) error = "Execution stopped at the time limit.";
@@ -567,6 +621,8 @@ jobject nativeRun(JNIEnv* env, jobject, jlong runId, jbyteArray moduleBytes,
     stdoutReader.join();
     stderrReader.join();
     if (threadEnvInitialized) wasm_runtime_destroy_thread_env();
+    FERRUM_PROFILE_MARK(6);
+    FERRUM_PROFILE_REPORT(moduleSize, hasExitCode);
 
     const bool truncated = stdoutCapture.truncated || stderrCapture.truncated;
     const bool cancelled = isCancelled(runId);

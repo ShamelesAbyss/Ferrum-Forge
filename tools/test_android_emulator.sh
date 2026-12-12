@@ -4,12 +4,17 @@ mkdir -p app/build/validation-logcat app/build/validation-screenshots
 log_dir=app/build/validation-logcat
 timeout 15s adb logcat -c
 log_pid=
+wasi_profile_changed=false
+wasi_profile_previous=
 cleanup() {
   local result=$?
   trap - EXIT
   if [[ -n "$log_pid" ]]; then
     kill "$log_pid" 2>/dev/null || true
     wait "$log_pid" 2>/dev/null || true
+  fi
+  if [[ "$wasi_profile_changed" == true ]]; then
+    timeout 10s adb shell "setprop log.tag.FerrumWasiPerf '$wasi_profile_previous'" || true
   fi
   timeout 20s adb logcat -b all -d -v threadtime > "$log_dir/api36-x86_64-logcat.txt" || true
   if (( result != 0 )); then
@@ -33,6 +38,12 @@ fi
 adb uninstall com.shamelessabyss.ferrumforge
 
 adb reverse tcp:8787 tcp:8787
+if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
+  wasi_profile_previous="$(timeout 10s adb shell getprop log.tag.FerrumWasiPerf | tr -d '\r')"
+  [[ "$wasi_profile_previous" =~ ^[A-Za-z0-9_]*$ ]]
+  wasi_profile_changed=true
+  timeout 10s adb shell setprop log.tag.FerrumWasiPerf INFO
+fi
 result=0
 timeout --kill-after=15s 20m ./gradlew --no-daemon --stacktrace --console=plain connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.ferrumResizeEmulator=true \
@@ -47,6 +58,8 @@ if (( result != 0 )); then
 fi
 if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
   timeout 15s adb logcat -d -v raw -s FerrumPerf:I '*:S' > "$log_dir/quicksilver-baseline/instrumentation-metrics.txt"
+  timeout 15s adb logcat -d -v raw -s FerrumWasiPerf:I '*:S' > "$log_dir/quicksilver-baseline/wasi-stages-raw.txt"
+  python3 tools/perf/summarize-wasi.py "$log_dir/quicksilver-baseline/wasi-stages-raw.txt" > "$log_dir/quicksilver-baseline/wasi-stages.csv"
   python3 tools/perf/summarize-android.py "$log_dir/quicksilver-baseline" --require-probes > "$log_dir/quicksilver-baseline/summary.csv"
 fi
 mkdir -p app/build/validation-screenshots/instrumented

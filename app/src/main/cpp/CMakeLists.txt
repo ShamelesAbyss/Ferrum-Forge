@@ -57,6 +57,8 @@ target_include_directories(ferrum_wamr PUBLIC "${IWASM_DIR}/include")
 
 add_library(ferrum_wasi SHARED ferrum_wasi_jni.cpp)
 target_compile_features(ferrum_wasi PRIVATE cxx_std_17)
+# CI may opt into numerical WASI timing traces in the debug variant only.
+target_compile_definitions(ferrum_wasi PRIVATE "$<$<CONFIG:Debug>:FERRUM_WASI_PROFILE=1>")
 target_compile_options(ferrum_wasi PRIVATE -Wall -Wextra -Wformat -Wformat-security)
 target_include_directories(ferrum_wasi PRIVATE "${IWASM_DIR}/include")
 target_link_libraries(ferrum_wasi PRIVATE ferrum_wamr log android dl m)

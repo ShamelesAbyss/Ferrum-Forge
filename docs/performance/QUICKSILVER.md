@@ -86,3 +86,9 @@ Median of three JVM run medians and run p95s, 120 observations per operation eac
 | large | 258.43 / 370.16 µs | 122.01 / 166.12 µs |
 
 The small scanning median was worse and varied by run; this result does not show an improvement on small changed buffers. Cursor-only recomposition avoids the scan independently of that comparison. [Per-run CSVs](line-count/). The large host stress workload exceeds the current 256 KiB editor limit and is not a supported on-device file-size claim. The emulator editing fixture is separate.
+
+### Crucible: debug-only WAMR stage timing
+
+The Quicksilver emulator suite can now record copy, preflight, setup (runtime/thread environment, pipes and readers), load, instantiate, execute (including watchdog lifecycle), and cleanup separately. The trace begins after size and limit guards, and ends before Java result allocation and UTF-8 decoding. Stages are monotonic wall times, not CPU times; module size groups can include other fixtures of the same size. The parser checks that phases sum to total and that the run contains enough completed observations.
+
+CMake compiles these markers only in Debug, and the test explicitly enables and restores the diagnostic log property on the isolated CI emulator. Output contains sizes and timings only, no source, WASI stdout/stderr, credentials, or paths. No timings are exposed in the release app. Validation, interpreter configuration, timeouts, cancellation and resource limits are unchanged. The in-app execution benchmark still reports dispatch-to-result wall time separately.
