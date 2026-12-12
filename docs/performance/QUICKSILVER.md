@@ -124,3 +124,17 @@ python3 tools/perf/check-wasi-copy.py path/to/device.txt path/to/wasi-stages.csv
 ```
 
 A mismatched environment or missing fixture is an invalid comparison, not a passing benchmark. Re-establish the baseline if the fixture source, locked toolchain, image or measurement protocol changes. p95, startup, Compose, editor input and idle results remain observations, not timing gates; hosted-runner variation is visible in the recorded evidence.
+
+### Featherweight: untouched draft on return to Academy
+
+The first screen needs the lesson catalog, so delaying it would only move work
+onto the foreground path. Draft reads already use the I/O dispatcher. One
+candidate for eliminating early disk work is the debounce observer: setting
+`draftLoaded` after a successful read arms the same autosave used for user edits,
+even if Academy stays open. The opt-in emulator suite observes three independent
+Activity launches with a synthetic existing draft and no editor interaction. A
+changed inode records an atomic replacement, not merely a timestamp tick; the
+fixture asserts the resulting bytes are identical and restores its original
+state. The raw fields are observation index, replacement flag (1 or 0), and
+elapsed nanoseconds after Activity resume. This is not process cold startup,
+filesystem latency in isolation, or a throughput metric.
