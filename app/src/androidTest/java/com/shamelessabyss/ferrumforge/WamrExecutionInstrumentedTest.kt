@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,13 +28,32 @@ class WamrExecutionInstrumentedTest {
 
     @Test
     fun executesRustWasiAndCapturesStdoutStderrAndZeroExitStatus() = runBlocking<Unit> {
-        val result = WamrExecutor.execute(fixture("smoke"))
+        val input = fixture("smoke")
+        val original = input.copyOf()
+        val result = WamrExecutor.execute(input)
+        assertArrayEquals("WAMR must not change the caller’s bytes", original, input)
 
         assertEquals("ferrum-forge-wasi-ok\n", result.stdout)
         assertEquals("wasi-stderr-ok\n", result.stderr)
         assertEquals(0, result.exitCode)
         assertNull(result.error)
         assertFalse(result.outputTruncated)
+        if (QuicksilverProbe.enabled) {
+            val smoke = fixture("smoke")
+            val failed = fixture("nonzero")
+            for ((name, wasm, expected) in listOf(Triple("smoke", smoke, 0), Triple("nonzero", failed, 7))) {
+                repeat(5) { assertEquals(expected, WamrExecutor.execute(wasm).exitCode) }
+                repeat(30) { index ->
+                    val start = System.nanoTime()
+                    val report = WamrExecutor.execute(wasm)
+                    val elapsed = System.nanoTime() - start
+                    assertEquals(expected, report.exitCode)
+                    assertNull(report.error)
+                    if (expected == 0) assertEquals("ferrum-forge-wasi-ok\n", report.stdout)
+                    QuicksilverProbe.sample("wasi_execute_$name", index, elapsed, wasm.size)
+                }
+            }
+        }
     }
 
     @Test

@@ -131,6 +131,7 @@ import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
+import com.shamelessabyss.ferrumforge.ui.editor.rustLineCount
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
 import com.shamelessabyss.ferrumforge.ui.editor.EditorFileKey
@@ -201,11 +202,14 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var draftLoadAttempt by rememberSaveable { mutableIntStateOf(0) }
     val routeStateHolder = rememberSaveableStateHolder()
     val editorSessions = remember { EditorSessions() }
+    // Transient: restored state may include edits never written by the old Activity.
+    var untouchedHydratedDraft by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(context, draftLoadAttempt) {
         if (!draftLoaded) {
             if (activeProjectFolder == null && editorText == STARTER_SOURCE) {
                 runCatching { LocalProjectStore.readDraft(context) }
                     .onSuccess {
+                        untouchedHydratedDraft = it
                         editorText = it
                         draftLoaded = true
                         saveMessage = "Draft loaded locally"
@@ -221,6 +225,9 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
         val targetFolder = activeProjectFolder
         val targetFile = activeProjectFile
         val sourceToSave = editorText
+        if (targetFolder == null && sourceToSave == untouchedHydratedDraft) return@LaunchedEffect
+        // Never skip based on the old hydration value again, even after undo or a failed write.
+        untouchedHydratedDraft = null
         kotlinx.coroutines.delay(450)
         saveMessage = try {
             persistEditorSource(context, targetFolder, targetFile, sourceToSave)
@@ -743,7 +750,8 @@ private fun ForgePage(
     val activeSearchIndex = searchMatches.indexOfFirst {
         it.start == editorValue.selection.start && it.end == editorValue.selection.end
     }
-    val editorLineCount = editorValue.text.lineSequence().count()
+    val editorSource = editorValue.text
+    val editorLineCount = remember(editorSource) { rustLineCount(editorSource) }
     val renderedLineCount = editorLineCount.coerceAtMost(MAX_RENDERED_EDITOR_LINE_NUMBERS)
     val colorScheme = MaterialTheme.colorScheme
     val syntaxTransformation = remember(colorScheme) {
@@ -980,7 +988,7 @@ private fun ForgePage(
                 if (editorLimitError) {
                     Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
-                Text("${editorValue.text.lineSequence().count()} lines · ${editorValue.text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$editorLineCount lines · ${editorSource.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Column(

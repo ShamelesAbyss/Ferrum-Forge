@@ -1,0 +1,4 @@
+stage,windows,median_single_core_cpu_percent,median_start_pss_kib,median_end_pss_kib,median_end_dalvik_pss_kib,median_end_native_pss_kib,gc_events_observed
+bellatrix_visible,3,0.060,133876,133872,6573,20684,1
+academy_bellatrix_absent,3,0.010,135124,135123,7941,20552,0
+bellatrix_activity_stopped,3,0.000,131750,131746,5329,19972,0

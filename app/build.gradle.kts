@@ -5,17 +5,25 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
+val quicksilverCheckpoint = providers.gradleProperty("ferrumQuicksilverCheckpoint").orNull == "true"
+
 android {
     namespace = "com.shamelessabyss.ferrumforge"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.shamelessabyss.ferrumforge"
+        applicationId = if (quicksilverCheckpoint) {
+            "com.shamelessabyss.ferrumforge.quicksilver"
+        } else {
+            "com.shamelessabyss.ferrumforge"
+        }
+        manifestPlaceholders["ferrumDisplayName"] =
+            if (quicksilverCheckpoint) "Ferrum Forge - Quicksilver Test" else "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

@@ -97,6 +97,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Build isolated Quicksilver test application
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'quicksilver/performance'
+        run: |
+          ./gradlew --no-daemon -PferrumQuicksilverCheckpoint=true :app:assembleRelease
+          bash tools/sign_ci_fixture.sh quicksilver
+
+      - name: Pass the test APK to emulator verification
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'quicksilver/performance'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quicksilver-pending-verification
+          path: quicksilver-signed/*
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Capture resolved release runtime dependency graph
         run: |
           mkdir -p app/build/reports
@@ -129,6 +144,8 @@ jobs:
     timeout-minutes: 60
     env:
       FERRUM_TEST_TOKEN: ${{ format('ferrum-ci-{0}-{1}-local-only-token', github.run_id, github.run_attempt) }}
+      FERRUM_CAPTURE_BASELINE: ${{ github.head_ref == 'quicksilver/performance' || github.ref_name == 'quicksilver/performance' }}
+      FERRUM_QUICKSILVER_CHECKPOINT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'quicksilver/performance' }}
     steps:
       - name: Assert x86-64 runner architecture
         run: |
@@ -163,6 +180,13 @@ jobs:
         with:
           name: ferrum-ci-only-apk
           path: ci-signed
+
+      - name: Retrieve isolated Quicksilver test APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'quicksilver/performance'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: quicksilver-pending-verification
+          path: quicksilver-signed
 
       - name: Install pinned Rust WASI target and build execution fixtures
         run: |
@@ -203,6 +227,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           disable-animations: true
           script: bash tools/test_android_emulator.sh
+
+      - name: Upload verified Quicksilver test APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'quicksilver/performance'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ferrum-quicksilver-test-verified
+          path: quicksilver-signed/*
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload instrumentation test reports
         if: always()

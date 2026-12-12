@@ -1,13 +1,36 @@
 package com.shamelessabyss.ferrumforge.ui.editor
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RustEditorBehaviorTest {
+    @Test
+    fun lineCountMatchesKotlinForMixedAndTrailingLineEndings() {
+        val fixtures = listOf("", "single", "\n", "\r", "\r\n", "\r\r\n",
+            "let café = 42;\r\n\n// 𐐀\r\n", "a\r\nb\rc\n")
+        for (source in fixtures) assertEquals(source.lineSequence().count(), rustLineCount(source))
+        // Exercise all short mixtures rather than assuming every newline is LF.
+        val chars = charArrayOf('x', '\r', '\n')
+        repeat(243) { seed ->
+            var digits = seed
+            val source = buildString {
+                repeat(5) {
+                    append(chars[digits % chars.size])
+                    digits /= chars.size
+                }
+            }
+            assertEquals(source.lineSequence().count(), rustLineCount(source))
+        }
+    }
+
     @Test
     fun highlightsRustTokensWithoutTreatingCommentOrStringContentsAsCode() {
         val source = "fn main() { let value: i32 = 42; println!(\"fn let\"); /* fn /* nested */ let */ }"
@@ -70,6 +93,36 @@ class RustEditorBehaviorTest {
         assertEquals(source, result.text.text)
         assertEquals(source.length, result.offsetMapping.originalToTransformed(source.length))
         assertEquals(source.length, result.offsetMapping.transformedToOriginal(source.length))
+    }
+
+    @Test
+    fun reusesIdenticalHighlightsButPreservesChangedAnnotationsAndEdits() {
+        val filter = RustSyntaxVisualTransformation(
+            RustSyntaxPalette(Color.Red, Color.Blue, Color.Green, Color.Yellow, Color.Gray, Color.Magenta)
+        )
+        val source = "let café = 42;"
+        val plain = AnnotatedString(source)
+        val first = filter.filter(plain)
+        assertSame(first, filter.filter(AnnotatedString(source)))
+        val span = AnnotatedString.Range(SpanStyle(background = Color.Cyan), 4, 8)
+        val annotated = AnnotatedString(source, listOf(span))
+        val restyled = filter.filter(annotated)
+        assertNotSame(first, restyled)
+        assertTrue(span in restyled.text.spanStyles)
+        assertSame(restyled, filter.filter(annotated))
+        val edited = filter.filter(AnnotatedString(source.replace("42", "r#\"value\"#")))
+        assertNotSame(restyled, edited)
+        assertEquals("let café = r#\"value\"#;", edited.text.text)
+        assertTrue(span !in edited.text.spanStyles)
+    }
+
+    @Test
+    fun ordinaryInputIsReturnedUnchangedAndDelimiterRequiresTheSameSurroundings() {
+        val prior = TextFieldValue("abc", TextRange(1))
+        val letter = TextFieldValue("axbc", TextRange(2))
+        val unrelatedEdit = TextFieldValue("a(cd", TextRange(2))
+        assertSame(letter, applyRustEditorInput(prior, letter))
+        assertSame(unrelatedEdit, applyRustEditorInput(prior, unrelatedEdit))
     }
 
     @Test

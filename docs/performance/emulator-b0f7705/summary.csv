@@ -1,0 +1,9 @@
+operation,unit,samples,median,p95
+start_cold,ms,12,1513.0,1899
+start_unclassified,,12,,
+forge_frame_total,ns,17,34677191,51518888
+forge_input_to_semantics,ns,16,171962945.5,239283308
+forge_project_open_to_semantics,ns,1,280192075,
+forge_tab_to_asserted_source,ns,12,166724568.5,200435242
+wasi_execute_nonzero,ns,30,47210873.0,48773777
+wasi_execute_smoke,ns,30,49867250.0,51622850

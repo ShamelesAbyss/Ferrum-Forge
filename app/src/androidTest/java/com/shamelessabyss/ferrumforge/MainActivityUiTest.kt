@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,11 +26,21 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.shamelessabyss.ferrumforge.data.MemorialDedication
 import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,6 +68,31 @@ class MainActivityUiTest {
         composeRule.onNodeWithText(MemorialDedication.NAME).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(MemorialDedication.DATES).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(MemorialDedication.QUOTE, substring = true).performScrollTo().assertIsDisplayed()
+        if (QuicksilverProbe.enabled) {
+            val scenario = composeRule.activityRule.scenario
+            composeRule.onNodeWithContentDescription("Bellatrix, a black cat with violet eyes")
+                .performScrollTo().assertIsDisplayed()
+            composeRule.waitForIdle()
+            repeat(3) { QuicksilverProbe.observeIdleWindow("bellatrix_visible", it) }
+
+            composeRule.onNodeWithText("Academy").performClick()
+            composeRule.onNodeWithText("OFFLINE RUST ACADEMY").assertIsDisplayed()
+            composeRule.onAllNodesWithContentDescription("Bellatrix, a black cat with violet eyes")
+                .assertCountEquals(0)
+            composeRule.waitForIdle()
+            repeat(3) { QuicksilverProbe.observeIdleWindow("academy_bellatrix_absent", it) }
+
+            composeRule.onNodeWithText("Bellatrix").performClick()
+            composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
+            try {
+                scenario.moveToState(Lifecycle.State.CREATED)
+                assertEquals(Lifecycle.State.CREATED, scenario.state)
+                repeat(3) { QuicksilverProbe.observeIdleWindow("bellatrix_activity_stopped", it) }
+            } finally {
+                scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+            composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
+        }
     }
 
     @Test
@@ -174,7 +210,13 @@ class MainActivityUiTest {
                 composeRule.onAllNodesWithText("Open src/main.rs in Forge")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo().performClick()
+            val openProject = composeRule.onNodeWithText("Open src/main.rs in Forge").performScrollTo()
+            val startOpen = System.nanoTime()
+            openProject.performClick()
+            if (QuicksilverProbe.enabled) {
+                composeRule.onNodeWithText("Write Rust source").fetchSemanticsNode()
+                QuicksilverProbe.sample("forge_project_open_to_semantics", 0, System.nanoTime() - startOpen, originalSource.length)
+            }
             composeRule.onNodeWithText("New file").performScrollTo().performClick()
             composeRule.onNodeWithText("Relative file path").performTextInput("src/notes.rs")
             composeRule.onNodeWithText("Create").performClick()
@@ -214,32 +256,102 @@ class MainActivityUiTest {
             assertEquals(addedSource, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             assertEquals(originalSource, originalFile.readText())
             composeRule.waitUntil(timeoutMillis = 10_000) { addedFile.readText() == addedSource }
+            if (QuicksilverProbe.enabled) {
+                repeat(12) { index ->
+                    val source = if (index % 2 == 0) originalSource else addedSource
+                    val label = if (index % 2 == 0) "Open tab src/main.rs" else "Open tab src/notes.rs"
+                    val start = System.nanoTime()
+                    selectTab(label, source)
+                    QuicksilverProbe.sample("forge_tab_to_asserted_source", index, System.nanoTime() - start, source.length)
+                }
+                val baseline = buildString {
+                    repeat(80) { i -> appendLine("fn tally_$i(n: u64) -> u64 { n + $i }") }
+                    appendLine("fn main() {}")
+                }
+                editor.performScrollTo().performTextReplacement(baseline)
+                editor.performSemanticsAction(SemanticsActions.RequestFocus)
+                QuicksilverProbe.forgeFrameExperiment(composeRule.activity, composeRule::waitForIdle) {
+                    repeat(16) { index ->
+                        editor.performTextInputSelection(TextRange(index + 3))
+                        val start = System.nanoTime()
+                        editor.performTextInput("x")
+                        val actual = editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+                        val elapsed = System.nanoTime() - start
+                        assertEquals(baseline.substring(0, 3) + "x".repeat(index + 1) + baseline.substring(3), actual)
+                        QuicksilverProbe.sample("forge_input_to_semantics", index, elapsed, actual.length)
+                    }
+                }
+            }
         } finally {
             project.deleteRecursively()
         }
     }
 
     @Test
-    fun editorBufferSurvivesRotationBetweenCompactAndExpandedWorkspace() {
+    fun editorBufferSurvivesLandscapePortraitAndActivityRecreation() {
         val source = "fn main() { println!(\"rotation-buffer-preserved\"); }"
+        val editor = composeRule.onNodeWithText("Write Rust source")
         composeRule.onNodeWithText("Forge").performClick()
-        composeRule.onNodeWithText("Write Rust source")
-            .performScrollTo()
-            .performTextReplacement(source)
+        editor.performScrollTo().performTextReplacement(source)
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Rotation is a platform relaunch, not a Compose transaction. Wait for the
+        // new focused Activity before the test framework tries to synchronize roots.
+        fun resumedActivity(): MainActivity? = ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+
+        fun onPlatformMain(block: (MainActivity?) -> Unit) {
+            instrumentation.runOnMainSync { block(resumedActivity()) }
+        }
+
+        fun awaitWindow(orientation: Int, differentFrom: MainActivity? = null): MainActivity {
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            do {
+                var ready: MainActivity? = null
+                onPlatformMain { activity ->
+                    if (activity != null && activity !== differentFrom &&
+                        activity.resources.configuration.orientation == orientation &&
+                        activity.window.decorView.isLaidOut && activity.hasWindowFocus()
+                    ) {
+                        val ime = WindowInsetsCompat.Type.ime()
+                        val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        if (insets != null && !insets.isVisible(ime)) ready = activity
+                    }
+                }
+                ready?.let { return it }
+                SystemClock.sleep(50)
+            } while (SystemClock.uptimeMillis() < deadline)
+            throw AssertionError("No distinct focused window with orientation $orientation and hidden IME")
+        }
 
         try {
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            composeRule.waitForIdle()
+            onPlatformMain { active ->
+                val activity = checkNotNull(active)
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            }
+            // WorkspaceScreenshotsInstrumentedTest checks panel layout with controlled bounds.
+            // This test checks rotation and source state regardless of the viewport breakpoint.
+            val portrait = awaitWindow(Configuration.ORIENTATION_PORTRAIT)
+
+            Log.i("FerrumRotation", "Requesting landscape")
+            onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val expanded = awaitWindow(Configuration.ORIENTATION_LANDSCAPE, differentFrom = portrait)
+            Log.i("FerrumRotation", "Landscape window focused; verifying editor")
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
 
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            composeRule.waitForIdle()
+            Log.i("FerrumRotation", "Requesting portrait")
+            onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            val restored = awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = expanded)
+            Log.i("FerrumRotation", "Portrait window focused; verifying editor")
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
-            composeRule.activityRule.scenario.recreate()
-            composeRule.waitForIdle()
+
+            Log.i("FerrumRotation", "Recreating settled portrait Activity")
+            onPlatformMain { checkNotNull(it).recreate() }
+            awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = restored)
             composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
         } finally {
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            onPlatformMain { it?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
     }
 
@@ -281,6 +393,27 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(reviewFlag, substring = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun editingAndReturningToHydratedDraftStillPersistsBothChanges() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val draft = File(context.filesDir, "drafts/main.rs")
+        val original = runBlocking { LocalProjectStore.readDraft(context) }
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == original
+        }
+        val edited = original + "\n// save this new line"
+        editor.performScrollTo().performTextReplacement(edited)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            draft.isFile && draft.readText() == edited
+        }
+        editor.performTextReplacement(original)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            draft.isFile && draft.readText() == original
         }
     }
 

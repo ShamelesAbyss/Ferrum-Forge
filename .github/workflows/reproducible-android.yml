@@ -1,10 +1,14 @@
 name: Android reproducibility
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - app/src/main/**
       - app/**/gradle*
+      - settings.gradle.kts
+      - tools/build_reproducible_release.sh
       - .github/workflows/reproducible-android.yml
       - tools/check_apk_reproducibility.py
       - tools/sign_ignition.sh
@@ -51,7 +55,7 @@ jobs:
             (
               cd "$dir"
               test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-              ./gradlew --no-daemon --no-build-cache --max-workers 2 :app:assembleRelease
+              bash tools/build_reproducible_release.sh
               "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk
             )
           done

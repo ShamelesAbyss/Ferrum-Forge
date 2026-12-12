@@ -2,10 +2,15 @@
 import os
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
 PKG = "com.shamelessabyss.ferrumforge"
+if sys.argv[1:] == ["--quicksilver"]:
+    PKG += ".quicksilver"
+elif len(sys.argv) > 1:
+    raise SystemExit("usage: verify_ignition_on_device.py [--quicksilver]")
 ADB = os.getenv("ADB", "adb")
 
 
@@ -15,7 +20,7 @@ def adb(*args):
 
 def launch():
     adb("shell", "am", "force-stop", PKG)
-    status = adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+    status = adb("shell", "am", "start", "-W", "-n", PKG + "/com.shamelessabyss.ferrumforge.MainActivity")
     if "Status: ok" not in status:
         raise RuntimeError(status)
     assert adb("shell", "pidof", PKG).strip(), "App has no running process"

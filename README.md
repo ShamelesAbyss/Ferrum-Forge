@@ -4,16 +4,16 @@
 
 **Learn. Write. Practice. Create.**
 
-Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 101-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
+Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 107-lesson offline-first academy, 20 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
-> **Ignition (v1.0.0).** The Android app supports real compilation through an opt-in, owner-hosted Rust compiler and runs its WASI output on-device. [Releases](https://github.com/ShamelesAbyss/Ferrum-Forge/releases) only lists official signed builds after the installation gate passes. See [what's new](docs/releases/v1.0.0.md) and [compiler setup](docs/COMPILATION.md).
+> **Quicksilver (v1.1.0).** More Rust to learn, a steadier Forge workspace, and a faster measured WASI path. See [what's new](docs/releases/v1.1.0.md), [performance evidence](docs/performance/QUICKSILVER.md), and [compiler setup](docs/COMPILATION.md). [Releases](https://github.com/ShamelesAbyss/Ferrum-Forge/releases) only lists official signed builds after the installation gate passes.
 
 ## What works
 
 - Native Android UI written in Kotlin with Jetpack Compose and adaptive bottom/rail navigation.
-- 101 authored lessons grouped into ten stages, with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
-- A simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
-- A multiline Rust draft editor with debounced app-private autosave, lexical-only syntax hints, in-file search, common-token shortcuts, and an optional offline Bellatrix hint for a selected excerpt. These hints are not compiler diagnostics.
+- 107 authored lessons grouped into ten stages, with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
+- A local Review queue for missed quizzes, a multi-file Stockroom Cargo workshop, and a simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
+- A multiline Rust draft editor with debounced app-private autosave, lexical-only syntax hints, in-file search, isolated tab undo, limited completions, and an optional offline Bellatrix hint for a selected excerpt. These hints are not compiler diagnostics.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
 - Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
