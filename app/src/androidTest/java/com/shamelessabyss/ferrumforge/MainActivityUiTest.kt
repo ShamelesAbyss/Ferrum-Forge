@@ -288,10 +288,9 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun editorBufferSurvivesRotationBetweenCompactAndExpandedWorkspace() {
+    fun editorBufferSurvivesLandscapePortraitAndActivityRecreation() {
         val source = "fn main() { println!(\"rotation-buffer-preserved\"); }"
         val editor = composeRule.onNodeWithText("Write Rust source")
-        val treePanel = composeRule.onAllNodesWithContentDescription("Persistent project tree panel")
         composeRule.onNodeWithText("Forge").performClick()
         editor.performScrollTo().performTextReplacement(source)
 
@@ -331,25 +330,24 @@ class MainActivityUiTest {
                 WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                     .hide(WindowInsetsCompat.Type.ime())
             }
-            val compact = awaitWindow(Configuration.ORIENTATION_PORTRAIT)
-            treePanel.assertCountEquals(0)
+            // WorkspaceScreenshotsInstrumentedTest checks panel layout with controlled bounds.
+            // This test checks rotation and source state regardless of the viewport breakpoint.
+            val portrait = awaitWindow(Configuration.ORIENTATION_PORTRAIT)
 
             Log.i("FerrumRotation", "Requesting landscape")
             onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            val expanded = awaitWindow(Configuration.ORIENTATION_LANDSCAPE, differentFrom = compact)
+            val expanded = awaitWindow(Configuration.ORIENTATION_LANDSCAPE, differentFrom = portrait)
             Log.i("FerrumRotation", "Landscape window focused; verifying editor")
-            treePanel.assertCountEquals(1)
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
 
             Log.i("FerrumRotation", "Requesting portrait")
             onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
             val restored = awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = expanded)
             Log.i("FerrumRotation", "Portrait window focused; verifying editor")
-            treePanel.assertCountEquals(0)
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
 
             Log.i("FerrumRotation", "Recreating settled portrait Activity")
-            composeRule.activityRule.scenario.recreate()
+            onPlatformMain { checkNotNull(it).recreate() }
             awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = restored)
             composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
         } finally {
