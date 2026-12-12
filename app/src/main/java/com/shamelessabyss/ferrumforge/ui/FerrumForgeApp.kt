@@ -193,6 +193,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var activeProjectFile by rememberSaveable { mutableStateOf("main.rs") }
     var projectFileSwitching by remember { mutableStateOf(false) }
     val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
+    val reviewLessons by ProgressStore.reviewLessons(context).collectAsState(initial = emptySet())
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
     var saveMessage by rememberSaveable { mutableStateOf("Loading saved draft…") }
@@ -370,6 +371,10 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                     when (selectedRoute) {
                         ForgeRoute.ACADEMY -> AcademyPage(
                             completedIds = completed,
+                            reviewIds = reviewLessons,
+                            onQuizChecked = { lesson, chosen ->
+                                scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen) }
+                            },
                             selectedLesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
                             onSelectLesson = { lessonId = it.id },
                             onBack = { lessonId = null },
@@ -431,6 +436,8 @@ private fun RouteGlyph(mark: String, selected: Boolean) {
 @Composable
 private fun AcademyPage(
     completedIds: Set<String>,
+    reviewIds: Set<String>,
+    onQuizChecked: (RustLesson, Int) -> Unit,
     selectedLesson: RustLesson?,
     onSelectLesson: (RustLesson) -> Unit,
     onBack: () -> Unit,
@@ -440,11 +447,15 @@ private fun AcademyPage(
     val lessonStateHolder = rememberSaveableStateHolder()
     var query by rememberSaveable { mutableStateOf("") }
     var unfinishedOnly by rememberSaveable { mutableStateOf(false) }
-    val progress = remember(completedIds) { AcademyProgress(LessonCatalog.lessons, completedIds) }
+    var reviewOnly by rememberSaveable { mutableStateOf(false) }
+    val progress = remember(completedIds, reviewIds) { AcademyProgress(LessonCatalog.lessons, completedIds, reviewIds) }
     val focus = LocalFocusManager.current
     if (selectedLesson != null) {
         lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
-            LessonDetail(selectedLesson, progress.isComplete(selectedLesson.id), onBack, onComplete, onOpenInForge)
+            LessonDetail(
+                selectedLesson, progress.isComplete(selectedLesson.id), progress.needsReview(selectedLesson.id),
+                onBack, onComplete, onOpenInForge, onQuizChecked = { onQuizChecked(selectedLesson, it) }
+            )
         }
         return
     }
@@ -472,7 +483,7 @@ private fun AcademyPage(
                     )
                     Text("About ${progress.remainingMinutes} minutes of lessons left",
                         style = MaterialTheme.typography.bodySmall)
-                    if (query.isBlank()) progress.nextLesson?.let { next ->
+                    if (query.isBlank() && !reviewOnly) progress.nextLesson?.let { next ->
                         OutlinedButton(onClick = { onSelectLesson(next) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Continue: ${next.title}")
                         }
@@ -492,15 +503,31 @@ private fun AcademyPage(
                     } else null,
                     modifier = Modifier.fillMaxWidth()
                 )
-                FilterChip(
-                    selected = unfinishedOnly,
-                    onClick = { unfinishedOnly = !unfinishedOnly },
-                    label = { Text("Unfinished only") }
-                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = unfinishedOnly,
+                        onClick = { unfinishedOnly = !unfinishedOnly },
+                        label = { Text("Unfinished only") }
+                    )
+                    FilterChip(
+                        selected = reviewOnly,
+                        onClick = { reviewOnly = !reviewOnly },
+                        label = { Text("Review (${progress.reviewCount})") },
+                        modifier = Modifier.testTag("academy-review-filter")
+                    )
+                }
             }
-            val chapters = progress.chapters(query, unfinishedOnly)
+            val chapters = progress.chapters(query, unfinishedOnly, reviewOnly)
             if (chapters.isEmpty()) item(key = "no-results") {
-                Text(if (query.isBlank()) "No unfinished lessons." else "No lessons match your search.")
+                Text(when {
+                    reviewOnly && progress.reviewCount == 0 -> "No lessons to review. Checked misses will appear here."
+                    reviewOnly -> "No review lessons match these filters."
+                    query.isBlank() -> "No unfinished lessons."
+                    else -> "No lessons match your search."
+                })
             }
             chapters.forEach { (chapter, lessons) ->
                 item(key = "chapter:$chapter") {
@@ -508,7 +535,7 @@ private fun AcademyPage(
                         "${lessons.count { progress.isComplete(it.id) }} of ${lessons.size} shown complete")
                 }
                 items(lessons, key = { it.id }) { lesson ->
-                    LessonRow(lesson, progress.isComplete(lesson.id), onClick = { onSelectLesson(lesson) })
+                    LessonRow(lesson, progress.isComplete(lesson.id), progress.needsReview(lesson.id), onClick = { onSelectLesson(lesson) })
                 }
             }
             item {
@@ -522,9 +549,11 @@ private fun AcademyPage(
 private fun LessonDetail(
     lesson: RustLesson,
     isComplete: Boolean,
+    needsReview: Boolean,
     onBack: () -> Unit,
     onComplete: (String) -> Unit,
-    onOpenInForge: (String) -> Unit
+    onOpenInForge: (String) -> Unit,
+    onQuizChecked: (Int) -> Unit
 ) {
     var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
     var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
@@ -584,7 +613,18 @@ private fun LessonDetail(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            Button(onClick = { checked = true }, enabled = chosen >= 0, modifier = Modifier.fillMaxWidth()) { Text("Check answer") }
+            if (needsReview) {
+                Text("In your review queue. Check the correct answer to clear it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+            Button(
+                onClick = {
+                    onQuizChecked(chosen)
+                    checked = true
+                },
+                enabled = chosen >= 0,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Check answer") }
         }
         Button(
             onClick = { onComplete(lesson.id) },
@@ -625,7 +665,7 @@ private fun OwnerCell(label: String, owns: Boolean, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit) {
+private fun LessonRow(lesson: RustLesson, complete: Boolean, needsReview: Boolean, onClick: () -> Unit) {
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -635,7 +675,12 @@ private fun LessonRow(lesson: RustLesson, complete: Boolean, onClick: () -> Unit
                 Text(lesson.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(lesson.concept, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (complete) "DONE" else "OPEN", style = MaterialTheme.typography.labelSmall, color = if (complete) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text(
+                if (needsReview) "REVIEW" else if (complete) "DONE" else "OPEN",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (complete && !needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

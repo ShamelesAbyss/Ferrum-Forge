@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -255,6 +256,32 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
         composeRule.onNodeWithText("Complete lesson").performScrollTo().performClick()
         composeRule.onNodeWithText("Lesson complete").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun academyReviewSurvivesRecreationAndClearsAfterCorrectCheck() {
+        val lesson = "Parsing commands with slice patterns"
+        val list = composeRule.onNodeWithTag("academy-lesson-list")
+        list.performScrollToNode(hasText(lesson))
+        composeRule.onNodeWithText(lesson).performClick()
+        composeRule.onNodeWithText("add", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        val reviewFlag = "In your review queue."
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(reviewFlag, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.activityRule.scenario.recreate()
+        composeRule.onNodeWithText("Back to lessons", substring = true).performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("academy-review-filter"))
+        composeRule.onNodeWithTag("academy-review-filter").assertIsDisplayed().performClick().assertIsSelected()
+        list.performScrollToNode(hasText(lesson))
+        composeRule.onNodeWithText(lesson).performClick()
+        composeRule.onNodeWithText(reviewFlag, substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("add 14", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(reviewFlag, substring = true).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
