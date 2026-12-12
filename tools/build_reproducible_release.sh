@@ -5,8 +5,14 @@ temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 log="$temp/first.log"
 command=(./gradlew --no-daemon --no-build-cache --max-workers 2)
+case "${1:-}" in
+  '') tasks=(:app:assembleRelease) ;;
+  lintRelease) tasks=(:app:lintRelease :app:assembleRelease) ;;
+  *) echo "Expected lintRelease or no arguments." >&2; exit 2 ;;
+esac
+[[ "$#" -le 1 ]]
 status=0
-"${command[@]}" :app:assembleRelease 2>&1 | tee "$log" || status=$?
+"${command[@]}" "${tasks[@]}" 2>&1 | tee "$log" || status=$?
 if (( status == 0 )); then
   exit 0
 fi
@@ -17,7 +23,7 @@ if ! grep -Fq "Could not GET 'https://repo.maven.apache.org/maven2/$group_path/$
    ! grep -Fq 'Received status code 429 from server: Too Many Requests' "$log"; then
   exit "$status"
 fi
-echo "::warning::Maven Central rate-limited locked Groovy 4.0.29. Rebuilding once with SHA-256-verified Gradle cache or Central downloads."
+echo "::warning::Maven Central rate-limited locked Groovy 4.0.29. Rebuilding once with SHA-256-verified Gradle cache or the Google-hosted Central mirror."
 maven_cache="$temp/repository"
 asset_dir="$maven_cache/$group_path"
 gradle_store="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.apache.groovy/groovy/4.0.29"
@@ -34,8 +40,10 @@ while read -r digest file; do
     fi
   done
   if [[ ! -f "$target" ]]; then
-    curl --fail --silent --show-error --retry 2 --retry-delay 20 --retry-max-time 60 --max-time 20 \
-      "https://repo1.maven.org/maven2/$group_path/$file" -o "$target"
+    # Fetch only the three pinned files; default Maven repositories are unchanged.
+    # https://docs.cloud.google.com/docs/buildpacks/java#configure_the_maven_central_mirror
+    curl --proto '=https' --fail --silent --show-error --retry 2 --retry-delay 10 --retry-max-time 50 --max-time 20 \
+      "https://maven-central.storage-download.googleapis.com/maven2/$group_path/$file" -o "$target"
   fi
   printf '%s  %s\n' "$digest" "$target" | sha256sum --check --strict
 done <<'CHECKSUMS'
@@ -43,4 +51,4 @@ done <<'CHECKSUMS'
 e7af04464263212199236dd8f136a2ef56662654ff9125fe3573f1968b147738  groovy-4.0.29.module
 16b1259f5404bc43bf066556e043769b1f7570b2ca23fdaf169f12499677e936  groovy-4.0.29.jar
 CHECKSUMS
-FERRUM_CI_VERIFIED_GROOVY_REPO="$maven_cache" "${command[@]}" :app:clean :app:assembleRelease
+FERRUM_CI_VERIFIED_GROOVY_REPO="$maven_cache" "${command[@]}" :app:clean "${tasks[@]}"

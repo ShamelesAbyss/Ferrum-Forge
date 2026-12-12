@@ -2,6 +2,15 @@
 
 All notable changes are documented here.
 
+## 1.1.0 — Quicksilver
+
+- Add six Rust Academy lessons, a local missed-quiz review queue, and a multi-file workshop.
+- Expand offline Bellatrix diagnostic guidance, Forge completions, indentation, and independent editor-tab sessions.
+- Reuse unchanged highlighting and line counts; remove a redundant WASI buffer zero-fill without weakening runtime checks.
+- Document comparable host and emulator measurements, and require an in-place upgrade check from Ignition before publication.
+
+See the [Quicksilver release notes](docs/releases/v1.1.0.md).
+
 ## 1.0.1 — qualification candidate (unreleased)
 
 - Explain executable downloads and their trust boundary before each optional compiler request.
