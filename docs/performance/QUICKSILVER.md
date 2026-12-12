@@ -32,3 +32,26 @@ The script force-stops only Ferrum Forge, briefly sends Home, and resets app fra
 - Drive fixed typing, scrolling and project/file switches for input-to-frame and frame timing. Preserve raw traces with runtime, refresh rate, fixture and sample count; don't infer percentiles from a single FPS counter.
 - Measure real WASI validation/load/run and cancellation separately, plus GC and sustained idle CPU. Current memory and CPU snapshots are not sustained measurements, and base APK bytes exclude installed app data.
 - Record a Pixel cover/unfolded acceptance run separately once hardware is available. No claimed battery, startup or UI performance gains yet.
+
+## First verified emulator baseline
+
+[API 36 x86-64 Android CI run 48918325128](https://github.com/ShamelesAbyss/Ferrum-Forge/actions/runs/48918325128) passed the full emulator suite and captured the exact CI-only signed APK (11,440,769 bytes, SHA-256 `ae937ae4198cf7593d2caa0e03f122d633e1f8bb094150e607c711893d7ec363`). Android identified all 12 force-stopped launches as cold. Its `TotalTime` had a median of 1,050 ms and p95 of 1,278 ms; raw samples: 1072, 988, 958, 1108, 1257, 943, 1062, 967, 952, 1038, 1170, 1278 ms. Only two of 12 resume attempts were identified as HOT with a `TotalTime` (663 and 463 ms); the other ten were unclassified, so no hot percentile is reported. Warm startup, sustained frame timing, and battery performance remain unmeasured. Startup-only frame counters are not editor jank evidence.
+
+Foreground/background snapshots were 41,292/40,727 KiB PSS and 168,188/168,468 KiB RSS. These are Android process snapshots, not a Java heap profile or physical Pixel readings.
+
+
+## Mercury: first measured changes
+
+Reuse the last highlighted result if text **and annotations** are unchanged. A text edit still invalidates tokenization; a style-only change rebuilds the highlighted output using the cached tokens. The extra retained data is bounded to one highlighted document per transformation instance. Ordinary typing now exits before comparing unchanged prefixes and suffixes; delimiter, selection and IME guards are preserved.
+
+Three sequential JVM runs for each revision with the same enhanced harness and workloads, 50 warm-ups and 120 observations per operation per run. Table values are the median of the three run medians and the median of the three run p95s. See [both sets of CSVs](mercury/). Large fixture: 397,399 UTF-16 code units.
+
+| Operation | Before median / p95 | After median / p95 |
+| --- | ---: | ---: |
+| Unchanged highlight, same annotated input | 1176.235 / 3245.469 µs | 0.090 / 0.091 µs |
+| Ordinary input transform | 7.161 / 7.301 µs | 0.140 / 0.151 µs |
+| Highlight after a text edit | 4.108 / 6.850 ms | 3.771 / 6.717 ms |
+| Delimiter input transform | 5.701 / 7.299 ms | 5.638 / 8.240 ms |
+
+
+The unchanged-highlight measurement is the cached same-object fast path, not whole-frame timing. The post-edit change still scans the full source; these runs do not establish a reliable improvement there. The JVM editor suite passed 23 tests, including two added regressions for annotation and text invalidation, offset stability, and preserving edit checks. Android verification is tracked on the PR.

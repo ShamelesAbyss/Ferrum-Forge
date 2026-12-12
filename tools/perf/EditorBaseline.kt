@@ -50,9 +50,11 @@ fun main() {
         check(filter.filter(first).text.text == source)
         val before = TextFieldValue(source, TextRange(mark))
         val incoming = TextFieldValue(source.replaceRange(mark, mark, "("), TextRange(mark + 1))
+        val letter = TextFieldValue(source.replaceRange(mark, mark, "x"), TextRange(mark + 1))
         measure(label, "lex", source.length) { RustSyntax.tokens(source) }
         measure(label, "highlight_unchanged_text", source.length) { filter.filter(first) }
         measure(label, "highlight_after_edit", source.length) { filter.filter(if (it % 2 == 0) other else first) }
+        measure(label, "ordinary_input_transform", source.length) { applyRustEditorInput(before, letter) }
         measure(label, "delimiter_input_transform", source.length) { applyRustEditorInput(before, incoming) }
         measure(label, "literal_search_ignore_case", source.length) { findRustSearchMatches(source, "TALLY_") }
         measure(label, "literal_replace_all_ignore_case", source.length) { source.replace("TALLY_", "score_", ignoreCase = true) }

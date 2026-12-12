@@ -243,7 +243,12 @@ internal class RustSyntaxVisualTransformation(private val palette: RustSyntaxPal
     private var cachedSource: String? = null
     private var cachedTokens: List<RustToken> = emptyList()
 
+    // Keep just the latest styled result. Equality includes input annotations, not only source.
+    private var cachedInput: AnnotatedString? = null
+    private var cachedOutput: TransformedText? = null
+
     override fun filter(text: AnnotatedString): TransformedText {
+        cachedOutput?.let { if (cachedInput == text) return it }
         if (cachedSource != text.text) {
             cachedTokens = RustSyntax.tokens(text.text)
             cachedSource = text.text
@@ -254,7 +259,10 @@ internal class RustSyntaxVisualTransformation(private val palette: RustSyntaxPal
                 addStyle(palette.style(token.kind), token.start, token.end)
             }
         }
-        return TransformedText(highlighted, OffsetMapping.Identity)
+        return TransformedText(highlighted, OffsetMapping.Identity).also {
+            cachedInput = text
+            cachedOutput = it
+        }
     }
 }
 
@@ -265,13 +273,15 @@ internal fun applyRustEditorInput(previous: TextFieldValue, incoming: TextFieldV
     val source = previous.text
     val cursor = previous.selection.start
     if (cursor !in 0..source.length || incoming.text.length != source.length + 1 ||
-        incoming.selection.start != cursor + 1 ||
-        !incoming.text.regionMatches(0, source, 0, cursor) ||
-        !incoming.text.regionMatches(cursor + 1, source, cursor, source.length - cursor)
+        incoming.selection.start != cursor + 1
     ) return incoming
 
     val typed = incoming.text[cursor]
     if (typed !in "()[]{}\"\n") return incoming
+    // Ordinary typing needs no auto-pair validation; delimiters still require an exact insertion.
+    if (!incoming.text.regionMatches(0, source, 0, cursor) ||
+        !incoming.text.regionMatches(cursor + 1, source, cursor, source.length - cursor)
+    ) return incoming
     val context = editorContext(source, cursor)
     val next = source.getOrNull(cursor)
     if (typed == next &&
