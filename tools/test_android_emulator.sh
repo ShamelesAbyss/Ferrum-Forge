@@ -75,6 +75,15 @@ adb exec-out screencap -p >app/build/validation-screenshots/academy-api36-signed
 if [[ "${FERRUM_CAPTURE_BASELINE:-false}" == true ]]; then
   bash tools/perf/capture-android.sh emulator ci-signed/ferrum-ci-only.apk app/build/validation-logcat/quicksilver-baseline
 fi
+if [[ "${FERRUM_QUICKSILVER_CHECKPOINT:-false}" == true ]]; then
+  test "$(git rev-parse HEAD)" = "$(cat quicksilver-signed/SOURCE-COMMIT.txt)"
+  (cd quicksilver-signed; sha256sum --strict --check SHA256SUMS.txt)
+  adb install quicksilver-signed/ferrum-quicksilver-test.apk
+  adb shell pm path com.shamelessabyss.ferrumforge | grep -q '^package:'
+  adb shell pm path com.shamelessabyss.ferrumforge.quicksilver | grep -q '^package:'
+  python3 tools/verify_ignition_on_device.py --quicksilver
+  adb uninstall com.shamelessabyss.ferrumforge.quicksilver
+fi
 adb uninstall com.shamelessabyss.ferrumforge
 
 adb reverse tcp:8787 tcp:8787
