@@ -32,6 +32,15 @@ import com.shamelessabyss.ferrumforge.data.MemorialDedication
 import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
 import com.shamelessabyss.ferrumforge.data.LocalProjectStore
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -281,24 +290,70 @@ class MainActivityUiTest {
     @Test
     fun editorBufferSurvivesRotationBetweenCompactAndExpandedWorkspace() {
         val source = "fn main() { println!(\"rotation-buffer-preserved\"); }"
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        val treePanel = composeRule.onAllNodesWithContentDescription("Persistent project tree panel")
         composeRule.onNodeWithText("Forge").performClick()
-        composeRule.onNodeWithText("Write Rust source")
-            .performScrollTo()
-            .performTextReplacement(source)
+        editor.performScrollTo().performTextReplacement(source)
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Rotation is a platform relaunch, not a Compose transaction. Wait for the
+        // new focused Activity before the test framework tries to synchronize roots.
+        fun resumedActivity(): MainActivity? = ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().singleOrNull()
+
+        fun onPlatformMain(block: (MainActivity?) -> Unit) {
+            instrumentation.runOnMainSync { block(resumedActivity()) }
+        }
+
+        fun awaitWindow(orientation: Int, differentFrom: MainActivity? = null): MainActivity {
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            do {
+                var ready: MainActivity? = null
+                onPlatformMain { activity ->
+                    if (activity != null && activity !== differentFrom &&
+                        activity.resources.configuration.orientation == orientation &&
+                        activity.window.decorView.isLaidOut && activity.hasWindowFocus()
+                    ) {
+                        val ime = WindowInsetsCompat.Type.ime()
+                        val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        if (insets != null && !insets.isVisible(ime)) ready = activity
+                    }
+                }
+                ready?.let { return it }
+                SystemClock.sleep(50)
+            } while (SystemClock.uptimeMillis() < deadline)
+            throw AssertionError("No distinct focused window with orientation $orientation and hidden IME")
+        }
 
         try {
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            composeRule.waitForIdle()
+            onPlatformMain { active ->
+                val activity = checkNotNull(active)
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            }
+            val compact = awaitWindow(Configuration.ORIENTATION_PORTRAIT)
+            treePanel.assertCountEquals(0)
+
+            Log.i("FerrumRotation", "Requesting landscape")
+            onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val expanded = awaitWindow(Configuration.ORIENTATION_LANDSCAPE, differentFrom = compact)
+            Log.i("FerrumRotation", "Landscape window focused; verifying editor")
+            treePanel.assertCountEquals(1)
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
 
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            composeRule.waitForIdle()
+            Log.i("FerrumRotation", "Requesting portrait")
+            onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            val restored = awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = expanded)
+            Log.i("FerrumRotation", "Portrait window focused; verifying editor")
+            treePanel.assertCountEquals(0)
             composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+
+            Log.i("FerrumRotation", "Recreating settled portrait Activity")
             composeRule.activityRule.scenario.recreate()
-            composeRule.waitForIdle()
+            awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = restored)
             composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
         } finally {
-            composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            onPlatformMain { it?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
     }
 

@@ -18,14 +18,14 @@ cleanup() {
   fi
   timeout 20s adb logcat -b all -d -v threadtime > "$log_dir/api36-x86_64-logcat.txt" || true
   if (( result != 0 )); then
-    timeout 10s adb shell dumpsys activity instrumentation > "$log_dir/instrumentation-state.txt" || true
+    timeout 10s adb shell dumpsys activity processes > "$log_dir/instrumentation-state.txt" || true
     timeout 10s adb shell dumpsys window > "$log_dir/window-state.txt" || true
   fi
   exit "$result"
 }
 trap cleanup EXIT
 # Show the last test started even if Gradle never returns its completed report.
-adb logcat -v threadtime TestRunner:I AndroidRuntime:E ActivityManager:W '*:S' &
+adb logcat -v threadtime TestRunner:I FerrumRotation:I AndroidRuntime:E ActivityManager:W '*:S' &
 log_pid=$!
 # Verify installation and essential offline navigation independently of the debug suite.
 (cd ci-signed; sha256sum --strict --check SHA256SUMS.txt)
