@@ -466,6 +466,39 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun editorFocusReducesChromeWithoutLosingDraftOrCompilerAccess() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val draft = File(context.filesDir, "drafts/main.rs")
+        val original = runBlocking { LocalProjectStore.readDraft(context) }
+        val edited = original + "\n// focus mode keeps this draft"
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == original }
+                .getOrDefault(false)
+        }
+
+        composeRule.onNodeWithText("A quiet place to shape code.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Focus editor").performScrollTo().performClick()
+        val exit = composeRule.onNodeWithText("Exit editor focus")
+        assertEquals("Focus mode on", exit.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        composeRule.onNodeWithText("A quiet place to shape code.").assertDoesNotExist()
+        editor.performScrollTo().performTextReplacement(edited)
+        composeRule.waitUntil(timeoutMillis = 10_000) { draft.isFile && draft.readText() == edited }
+
+        composeRule.activityRule.scenario.recreate()
+        exit.performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shell").performClick()
+        composeRule.onNodeWithText("Compile & run").assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        exit.performScrollTo().performClick()
+        composeRule.onNodeWithText("A quiet place to shape code.").performScrollTo().assertIsDisplayed()
+        assertEquals(edited, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        editor.performScrollTo().performTextReplacement(original)
+        composeRule.waitUntil(timeoutMillis = 10_000) { draft.isFile && draft.readText() == original }
+    }
+
+    @Test
     fun forgeCompletionAndIndentCanBeUndone() {
         composeRule.onNodeWithText("Forge").performClick()
         val editor = composeRule.onNodeWithText("Write Rust source")

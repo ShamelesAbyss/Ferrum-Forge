@@ -96,6 +96,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -739,6 +740,7 @@ private fun ForgePage(
         selectionStart = editorValue.selection.start
         selectionEnd = editorValue.selection.end
     }
+    var editorFocusMode by rememberSaveable { mutableStateOf(false) }
     var searchVisible by rememberSaveable(projectFolder) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(projectFolder) { mutableStateOf("") }
     var replacementText by rememberSaveable(projectFolder) { mutableStateOf("") }
@@ -888,10 +890,20 @@ private fun ForgePage(
     }
     val editorContent: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (editorFocusMode) 10.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (editorFocusMode) 6.dp else 14.dp)
         ) {
-        HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        TextButton(
+            onClick = { editorFocusMode = !editorFocusMode },
+            modifier = Modifier.fillMaxWidth().semantics {
+                stateDescription = if (editorFocusMode) "Focus mode on" else "Focus mode off"
+            }
+        ) {
+            Text(if (editorFocusMode) "Exit editor focus" else "Focus editor")
+        }
+        if (!editorFocusMode) {
+            HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        }
         ProjectFileTabs(
             projectFolder = projectFolder,
             availableFiles = projectFiles.paths,
@@ -1024,7 +1036,11 @@ private fun ForgePage(
                                     return@onPreviewKeyEvent true
                                 }
                                 if (event.key == Key.Escape && !event.isCtrlPressed) {
-                                    if (completionVisible) completionVisible = false else focusManager.clearFocus()
+                                    when {
+                                        completionVisible -> completionVisible = false
+                                        editorFocusMode -> editorFocusMode = false
+                                        else -> focusManager.clearFocus()
+                                    }
                                     return@onPreviewKeyEvent true
                                 }
                                 if (!event.isCtrlPressed) return@onPreviewKeyEvent false
@@ -1058,7 +1074,9 @@ private fun ForgePage(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { undoEditorChange() }, enabled = editorSession.canUndo && isDraftReady && !isFileSwitching) { Text("Undo") }
                     TextButton(onClick = { redoEditorChange() }, enabled = editorSession.canRedo && isDraftReady && !isFileSwitching) { Text("Redo") }
-                    Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!editorFocusMode) {
+                        Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (shortcutSaveStatus.isNotEmpty()) {
                     Text(shortcutSaveStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
@@ -1087,10 +1105,12 @@ private fun ForgePage(
                 Text("Colors are lexical hints only. Real rustc diagnostics appear in the self-hosted compile panel after you approve a run.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        ForgeCard {
-            Text("Compilation boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Rust compilation is optional and self-hosted. Open the terminal panel to configure your own HTTPS compiler and compile/run a single dependency-free file. Nothing is sent until you approve each run.", style = MaterialTheme.typography.bodyMedium)
-                    Text("The returned WASI program runs locally in the bounded WAMR runtime. Only the selected file is compiled; Cargo dependencies and module-aware multi-file builds are not supported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        if (!editorFocusMode) {
+            ForgeCard {
+                Text("Compilation boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Rust compilation is optional and self-hosted. Open the terminal panel to configure your own HTTPS compiler and compile/run a single dependency-free file. Nothing is sent until you approve each run.", style = MaterialTheme.typography.bodyMedium)
+                Text("The returned WASI program runs locally in the bounded WAMR runtime. Only the selected file is compiled; Cargo dependencies and module-aware multi-file builds are not supported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            }
         }
     }
     }
