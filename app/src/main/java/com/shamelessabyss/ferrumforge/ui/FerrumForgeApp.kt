@@ -1340,6 +1340,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
             )
         }
         item(key = "practice:checked-shape") { CheckedShapePracticeCard() }
+        item(key = "practice:memory-budget") { MemoryBudgetPracticeCard() }
         items(ProjectChallengeCatalog.challenges, key = { "challenge:${it.id}" }) { challenge ->
             ProjectChallengeCard(
                 challenge = challenge,

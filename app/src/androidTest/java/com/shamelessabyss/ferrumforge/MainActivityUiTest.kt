@@ -386,6 +386,21 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun memoryBudgetWorkshopOffersOfflineCargoPractice() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Memory Budget walkthrough"))
+        composeRule.onNodeWithText("Open Memory Budget walkthrough").performClick()
+        projects.performScrollToNode(hasText("Reveal budget hint"))
+        composeRule.onNodeWithText("Reveal budget hint").performClick()
+        projects.performScrollToNode(hasText("Track remaining bytes.", substring = true))
+        projects.performScrollToNode(hasText("Save Memory Budget starter and tests"))
+        composeRule.onNodeWithText("Save Memory Budget starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("cargo test --offline"))
+        composeRule.onNodeWithText("cargo test --offline").assertIsDisplayed()
+    }
+
+    @Test
     fun academySearchOpensNewLessonAndRequiresACheckedAnswer() {
         val academy = composeRule.onNodeWithTag("academy-lesson-list")
         academy.performScrollToNode(hasText("Search lessons"))
