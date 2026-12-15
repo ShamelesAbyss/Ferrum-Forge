@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Check repository-owned Academy snippets. Never use this to run learner input."""
+from argparse import ArgumentParser
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LESSONS = ROOT / 'docs/curriculum/lessons.json'
+LEDGER = ROOT / 'docs/curriculum/verification.json'
+EDITION = '2024'
+PINNED = re.search(r'^channel\s*=\s*"([^"]+)"',
+                   (ROOT / 'rust-toolchain.toml').read_text(encoding='utf-8'), re.M)[1]
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f'duplicate JSON key: {key}')
+        result[key] = value
+    return result
+
+
+def load(path):
+    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object)
+
+
+def inventory():
+    lessons = load(LESSONS)
+    ledger = load(LEDGER)
+    ids = [row['id'] for row in lessons]
+    if len(ids) != len(set(ids)) or set(ids) != ledger.keys():
+        raise ValueError('duplicate lesson ID or missing/extra verification record')
+    for row in lessons:
+        options = row['quizOptions']
+        if (len(options) < 2 or len(set(options)) != len(options) or
+            any(not choice.strip() for choice in options) or
+            type(row['correctOption']) is not int or
+            not 0 <= row['correctOption'] < len(options)):
+            raise ValueError(f'{row["id"]}: invalid quiz choice data')
+    return lessons, ledger
+
+
+def invoke(argv, cwd, env):
+    result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True,
+                            text=True, timeout=20, errors='replace')
+    if result.returncode:
+        raise RuntimeError(f'{argv[0]} exited {result.returncode}: {result.stderr}')
+    return result.stdout
+
+
+def check(row, contract, work, rustc, cargo, env):
+    code = row['example']
+    mode = contract['kind']
+    exe = work / ('lesson.exe' if os.name == 'nt' else 'lesson')
+    source = work / 'lesson.rs'
+    native = [rustc, '--edition=' + EDITION, '--crate-name=ferrum_lesson']
+    if mode == 'dependency':
+        # An explicitly mixed TOML/source fragment with an unlocked dependency.
+        if 'serde' not in code or '[dependencies]' not in code:
+            raise ValueError('expected documented serde declaration')
+        return 'dependency: inventory only (not compiled)'
+    if mode in {'cargo', 'integration', 'doctest', 'profile'}:
+        (work / 'src').mkdir()
+        manifest = '[package]\nname = "ferrum_forge"\nversion = "0.1.0"\nedition = "2024"\n'
+        if mode == 'cargo':
+            manifest, code = code.removeprefix('# Cargo.toml\n').split('# src/main.rs\n', 1)
+            (work / 'src/main.rs').write_text(code, encoding='utf-8')
+        elif mode == 'profile':
+            code, profile = code.split('# Cargo.toml\n', 1)
+            manifest += '\n' + profile
+            (work / 'src/main.rs').write_text(code, encoding='utf-8')
+        else:
+            if mode == 'integration':
+                code, test = code.removeprefix('// src/lib.rs\n').split('// tests/public_api.rs\n', 1)
+                (work / 'tests').mkdir()
+                (work / 'tests/public_api.rs').write_text(test, encoding='utf-8')
+            else:
+                code = code.replace('my_library::', 'ferrum_forge::')
+            (work / 'src/lib.rs').write_text(code, encoding='utf-8')
+        (work / 'Cargo.toml').write_text(manifest, encoding='utf-8')
+        invoke([cargo, 'test', '--offline'], work, env)
+        if mode == 'cargo' and invoke([cargo, 'run', '--offline', '--quiet'], work, env) != 'Hello\n':
+            raise ValueError('Cargo binary output mismatch')
+        if mode == 'profile' and invoke([cargo, 'run', '--release', '--offline', '--quiet'], work, env) != 'Hello from the selected Cargo profile\n':
+            raise ValueError('release profile output mismatch')
+        return f'{mode}: offline Cargo tests passed'
+    if mode == 'modules':
+        code, module = code.removeprefix('// src/main.rs\n').split('// src/garden.rs\n', 1)
+        (work / 'garden.rs').write_text(module, encoding='utf-8')
+    if mode in {'statements', 'environment'}:
+        code = 'fn main() {\n' + code + '\n}\n'
+    source.write_text(code, encoding='utf-8')
+    if mode in {'library', 'foreign-link'}:
+        invoke(native + ['--crate-type=lib', '--emit=metadata', str(source)], work, env)
+        return f'{mode}: compile only'
+    if mode not in {'program', 'statements', 'modules', 'test', 'unsafe', 'timing', 'environment', 'arguments'}:
+        raise ValueError(f'unknown verification mode {mode!r}')
+    if mode == 'test':
+        native.append('--test')
+    invoke(native + [str(source), '-o', str(exe)], work, env)
+    args = ['specimen.txt'] if mode == 'arguments' else []
+    actual = invoke([str(exe), *args], work, env)
+    expected = dict(arguments='Reading specimen.txt\n',
+                    environment='Service credential is not configured.\n').get(mode, contract.get('stdout'))
+    if mode == 'timing' and not re.fullmatch(r'sum=100000, elapsed=.+\n', actual):
+        raise ValueError('timing lesson arithmetic produced unexpected output')
+    if expected is not None and actual != expected:
+        raise ValueError(f'expected stdout {expected!r}, got {actual!r}')
+    return f'{mode}: ' + ('compiled and output checked' if expected is not None or mode == 'timing'
+                          else 'compiled and exited successfully')
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--inventory-only', action='store_true')
+    args = parser.parse_args()
+    lessons, ledger = inventory()
+    if args.inventory_only:
+        print(f'{len(lessons)} lessons; {len({row["chapter"] for row in lessons})} stages')
+        print(json.dumps(Counter(c['kind'] for c in ledger.values()), sort_keys=True))
+        return
+    rustc = os.getenv('FERRUM_RUSTC_PATH', 'rustc')
+    cargo = os.getenv('FERRUM_CARGO_PATH', 'cargo')
+    env = dict(os.environ, CARGO_NET_OFFLINE='true', RUSTC=rustc)
+    env.pop('SERVICE_API_KEY', None)
+    env.pop('CARGO_TARGET_DIR', None)
+    if invoke([rustc, '--version'], ROOT, env).split()[1] != PINNED:
+        raise ValueError(f'Expected rustc {PINNED}')
+    if invoke([cargo, '--version'], ROOT, env).split()[1] != PINNED:
+        raise ValueError(f'Expected cargo {PINNED}')
+    failures = []
+    for i, row in enumerate(lessons):
+        try:
+            with tempfile.TemporaryDirectory(prefix=f'academy-{i:03d}-') as tmp:
+                message = check(row, ledger[row['id']], Path(tmp), rustc, cargo, env)
+            print(f'{row["id"]}: {message}')
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+            failures.append(f'{row["id"]}: {exc}')
+    if failures:
+        raise SystemExit('\n'.join(failures))
+    print(f'{len(lessons)} records checked under Rust {PINNED}, edition {EDITION}')
+
+
+if __name__ == '__main__':
+    main()

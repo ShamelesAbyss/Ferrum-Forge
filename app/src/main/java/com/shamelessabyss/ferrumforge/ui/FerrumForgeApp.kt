@@ -117,6 +117,7 @@ import com.shamelessabyss.ferrumforge.data.sourceFitsEditor
 import com.shamelessabyss.ferrumforge.data.AcademyProgress
 import com.shamelessabyss.ferrumforge.data.AcademyStarter
 import com.shamelessabyss.ferrumforge.data.lessonCanBeCompleted
+import com.shamelessabyss.ferrumforge.data.quizChoiceOrder
 import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
@@ -490,6 +491,8 @@ private fun AcademyPage(
                     )
                     Text("About ${progress.remainingMinutes} minutes of lessons left",
                         style = MaterialTheme.typography.bodySmall)
+                    Text("Completion records lesson work and a conceptual check, not verified coding skill.",
+                        style = MaterialTheme.typography.bodySmall)
                     if (query.isBlank() && !reviewOnly) progress.nextLesson?.let { next ->
                         OutlinedButton(onClick = { onSelectLesson(next) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Continue: ${next.title}")
@@ -564,6 +567,9 @@ private fun LessonDetail(
 ) {
     var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
     var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    var choiceOrder by rememberSaveable(lesson.id, lesson.quizQuestion) {
+        mutableStateOf(quizChoiceOrder(lesson.quizOptions.size))
+    }
     var owner by rememberSaveable(lesson.id) { mutableStateOf("first") }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
@@ -597,11 +603,12 @@ private fun LessonDetail(
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             Text(lesson.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Column(Modifier.selectableGroup()) {
-                lesson.quizOptions.forEachIndexed { index, option ->
+                choiceOrder.forEach { index ->
+                    val option = lesson.quizOptions[index]
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .selectable(selected = chosen == index, role = Role.RadioButton) {
+                            .selectable(selected = chosen == index, enabled = !checked, role = Role.RadioButton) {
                                 chosen = index
                                 checked = false
                             }
@@ -621,7 +628,7 @@ private fun LessonDetail(
                 )
             }
             if (needsReview) {
-                Text("In your review queue. Check the correct answer to clear it.",
+                Text("This concept is due for review. A correct check schedules the next review.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             Button(
@@ -629,9 +636,16 @@ private fun LessonDetail(
                     onQuizChecked(chosen)
                     checked = true
                 },
-                enabled = chosen >= 0,
+                enabled = chosen in lesson.quizOptions.indices && !checked,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Check answer") }
+            if (checked) {
+                TextButton(onClick = {
+                    choiceOrder = quizChoiceOrder(lesson.quizOptions.size)
+                    chosen = -1
+                    checked = false
+                }) { Text("Start a new attempt") }
+            }
         }
         Button(
             onClick = { onComplete(lesson.id) },
