@@ -460,18 +460,27 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun lessonDemoStateSurvivesNavigationAwayAndBack() {
+    fun ownershipPredictionStateSurvivesNavigationAndCompletesAllTraces() {
         composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
         composeRule.onNodeWithText("The ownership idea").performClick()
-        composeRule.onNodeWithText("Move value to second").performScrollTo().performClick()
-        composeRule.onNodeWithText("String ownership currently belongs to second.")
-            .performScrollTo().assertIsDisplayed()
+        fun predict(answer: String, feedback: String) {
+            composeRule.onNodeWithText(answer).performScrollTo().performClick()
+            composeRule.onNodeWithText("Check prediction").performScrollTo().performClick()
+            composeRule.onNodeWithText(feedback, substring = true).performScrollTo().assertIsDisplayed()
+        }
 
+        predict("Both first and second", "Not quite. Only second is usable.")
         composeRule.onNodeWithText("Forge").performClick()
         composeRule.onNodeWithText("Academy").performClick()
-
-        composeRule.onNodeWithText("String ownership currently belongs to second.")
+        composeRule.onNodeWithText("Not quite. Only second is usable.", substring = true)
             .performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Next trace").performScrollTo().performClick()
+        predict("Both first and second", "u32 implements Copy")
+        composeRule.onNodeWithText("Next trace").performScrollTo().performClick()
+        predict("Both first and second", "String::clone duplicates the text")
+        composeRule.onNodeWithText("Finish trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("Trace complete:", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

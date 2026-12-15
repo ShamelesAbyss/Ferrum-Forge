@@ -117,6 +117,36 @@ def check(row, contract, work, rustc, cargo, env):
                           else 'compiled and exited successfully')
 
 
+def verify_ownership_observatory(rustc: str, env: dict) -> None:
+    # Extract the exact statements shown to learners rather than checking copies.
+    ui = ROOT / ('app/src/main/java/com/shamelessabyss/ferrumforge/ui/'
+                 'OwnershipObservatory.kt')
+    rows = re.findall(r'Trace\("([^"]+)", """(.*?)"""\.trimIndent\(\), (true|false),',
+                      ui.read_text(encoding='utf-8'), flags=re.S)
+    expected = {'Move': False, 'Copy': True, 'Clone': True}
+    if len(rows) != len(expected) or {name: usable == 'true' for name, _, usable in rows} != expected:
+        raise ValueError('Ownership Observatory scenario contract changed')
+    for name, code, _ in rows:
+        with tempfile.TemporaryDirectory(prefix='academy-ownership-') as tmp:
+            source = Path(tmp) / 'main.rs'
+            for binding in ('first', 'second'):
+                source.write_text(f'fn main() {{\n{code}\nprintln!("{{}}", {binding});\n}}\n',
+                                  encoding='utf-8')
+                result = subprocess.run(
+                    [rustc, f'--edition={EDITION}', '--error-format=json', '--emit=metadata', str(source)],
+                    cwd=tmp, env=env, capture_output=True, text=True, timeout=20,
+                )
+                if name == 'Move' and binding == 'first':
+                    errors = [json.loads(line) for line in result.stderr.splitlines()]
+                    if result.returncode == 0 or not any(
+                        (error.get('code') or {}).get('code') == 'E0382' for error in errors
+                    ):
+                        raise ValueError(f'Moved binding must fail with E0382: {result.stderr}')
+                elif result.returncode != 0:
+                    raise ValueError(f'{name}: {binding} should be usable: {result.stderr}')
+    print('Ownership Observatory: six binding-use contracts checked with rustc')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -141,6 +171,7 @@ def main():
     for name, tool in [('rustc', rustc), ('cargo', cargo), ('rustdoc', rustdoc)]:
         if invoke([tool, '--version'], ROOT, env).split()[1] != PINNED:
             raise ValueError(f'Expected {name} {PINNED}')
+    verify_ownership_observatory(rustc, env)
     failures = []
     for i, row in enumerate(lessons):
         try:

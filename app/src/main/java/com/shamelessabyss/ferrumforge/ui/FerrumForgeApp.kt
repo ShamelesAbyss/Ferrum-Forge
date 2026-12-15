@@ -7,7 +7,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -570,7 +569,6 @@ private fun LessonDetail(
     var choiceOrder by rememberSaveable(lesson.id, lesson.quizQuestion) {
         mutableStateOf(quizChoiceOrder(lesson.quizOptions.size))
     }
-    var owner by rememberSaveable(lesson.id) { mutableStateOf("first") }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -591,7 +589,7 @@ private fun LessonDetail(
             Text("The example is instructional and is not run automatically. Open it in Forge to use the optional self-hosted compile/run panel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (lesson.id == "ownership-intro") {
-            OwnershipDemo(owner = owner, onMove = { owner = if (owner == "first") "second" else "first" })
+            OwnershipObservatory()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -653,35 +651,6 @@ private fun LessonDetail(
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isComplete) "Lesson complete" else "Complete lesson") }
         Spacer(Modifier.height(18.dp))
-    }
-}
-
-@Composable
-private fun OwnershipDemo(owner: String, onMove: () -> Unit) {
-    ForgeCard {
-        Text("SIMPLIFIED OWNERSHIP MODEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-        Text("A teaching diagram, not a live view of runtime memory.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OwnerCell("first", owns = owner == "first", modifier = Modifier.weight(1f))
-            Text("→", color = MaterialTheme.colorScheme.secondary, fontSize = 22.sp)
-            OwnerCell("second", owns = owner == "second", modifier = Modifier.weight(1f))
-        }
-        Text("String ownership currently belongs to $owner.", style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = onMove, modifier = Modifier.fillMaxWidth()) { Text(if (owner == "first") "Move value to second" else "Reset to first") }
-    }
-}
-
-@Composable
-private fun OwnerCell(label: String, owns: Boolean, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (owns) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, if (owns) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(label, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-        Text(if (owns) "owns String" else "moved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
