@@ -605,8 +605,9 @@ private fun LessonDetail(
             Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium)
             Text("The example is instructional and is not run automatically. Open it in Forge to use the optional self-hosted compile/run panel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (lesson.id == "ownership-intro") {
-            OwnershipObservatory()
+        when (lesson.id) {
+            "ownership-intro" -> OwnershipObservatory()
+            "map-filter" -> IteratorTrace()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)

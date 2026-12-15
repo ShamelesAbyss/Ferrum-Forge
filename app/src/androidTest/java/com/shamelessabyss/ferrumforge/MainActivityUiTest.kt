@@ -552,6 +552,24 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun iteratorTraceShowsWorkOnlyWhenItemsAreRequested() {
+        val title = "Iterator adapters map and filter"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("Predict map 1").performScrollTo().performClick()
+        composeRule.onNodeWithText("Not quite. The map closure", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ready").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Advance iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("map 1\nSome(2)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Advance iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("map 2\nmap 3\n[4, 6]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Try iterator trace again").performScrollTo().performClick()
+        composeRule.onNodeWithText("Predict ready").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()

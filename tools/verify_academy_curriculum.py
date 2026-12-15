@@ -200,6 +200,28 @@ def verify_ownership_observatory(rustc: str, env: dict) -> None:
 
 
 
+def verify_iterator_trace(rustc: str, env: dict) -> None:
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/IteratorTrace.kt'
+    content = ui.read_text(encoding='utf-8')
+    program = re.search(r'private val iteratorProgram = """(.*?)"""\.trimIndent\(\)', content, re.S)
+    rows = re.findall(r'^\s*IteratorStep\("[^"]+", "([^"]+)",', content, re.M)
+    if not program or len(rows) != 3:
+        raise ValueError('Iterator Trace must show one program and three output steps')
+    expected = 'ready\nmap 1\nSome(2)\nmap 2\nmap 3\n[4, 6]\n'
+    if ''.join(row.replace(r'\n', '\n') + '\n' for row in rows) != expected:
+        raise ValueError('Iterator Trace step outputs no longer match the expected lazy sequence')
+    with tempfile.TemporaryDirectory(prefix='academy-iterator-') as tmp:
+        work = Path(tmp)
+        source = work / 'main.rs'
+        exe = work / ('trace.exe' if os.name == 'nt' else 'trace')
+        source.write_text('fn main() {\n' + program[1] + '\n}\n', encoding='utf-8')
+        invoke([rustc, f'--edition={EDITION}', str(source), '-o', str(exe)], work, env)
+        actual = invoke([str(exe)], work, env)
+        if actual != expected:
+            raise ValueError(f'Iterator Trace output mismatch: {actual!r}')
+    print('Iterator Trace: exact displayed sample compiled and ordered output checked')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -225,6 +247,7 @@ def main():
         if invoke([tool, '--version'], ROOT, env).split()[1] != PINNED:
             raise ValueError(f'Expected {name} {PINNED}')
     verify_ownership_observatory(rustc, env)
+    verify_iterator_trace(rustc, env)
     failures = []
     for i, row in enumerate(lessons):
         try:
