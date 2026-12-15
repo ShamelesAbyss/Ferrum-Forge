@@ -47,6 +47,8 @@ internal object BellatrixWalkthrough {
             )
         )
     )
+    fun forDiagnosticCode(code: String?): Guide? = moveGuide.takeIf { it.code == code }
+
     fun forInput(input: String): Guide? =
         moveGuide.takeIf { guide -> RustCoach.pastedDiagnostics(input).any { it.code == guide.code } }
 }

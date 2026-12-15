@@ -13,4 +13,5 @@
     <string name="compiler_guidance_hide">Hide Bellatrix guidance</string>
     <string name="compiler_guidance_step">Try this: %1$s</string>
     <string name="compiler_guidance_note">Curated guidance runs on this device and does not change your code.</string>
+    <string name="compiler_guided_walkthrough_open">Open Bellatrix walkthrough</string>
 </resources>

@@ -18,7 +18,8 @@ The Bellatrix companion page displays this dedication in the app. Bellatrix is i
 ### Guided diagnosis: E0382
 
 Paste a real E0382 diagnostic (or enter the code) on the Bellatrix tab to
-unlock a staged walkthrough. Trace the transfer first, then read a conceptual
+unlock a staged walkthrough. Forge also offers **Open Bellatrix walkthrough**
+next to a structured E0382 diagnostic; opening it shares no source code. Trace the transfer first, then read a conceptual
 explanation, predict how a related program behaves, and reveal its alternative
 only on request. The examples are authored and local; Bellatrix does not check
 or modify your program. See the [Rust error index for E0382](https://doc.rust-lang.org/error_codes/E0382.html)

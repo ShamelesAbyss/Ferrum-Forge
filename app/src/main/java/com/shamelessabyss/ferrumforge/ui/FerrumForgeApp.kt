@@ -1750,18 +1750,7 @@ private fun BellatrixPage() {
         if (walkthrough != null) {
             ForgeCard {
                 Text(walkthrough.title, style = MaterialTheme.typography.titleMedium)
-                Text("A curated Rust example, not an analysis of your program.")
-                walkthrough.steps.take(visibleHint + 1).forEach { step ->
-                    Text(step.title, style = MaterialTheme.typography.titleSmall)
-                    Text(step.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    step.code?.let { CodeBlock(it) }
-                }
-                if (visibleHint < walkthrough.steps.lastIndex) {
-                    val next = visibleHint + 1
-                    OutlinedButton(onClick = { visibleHint = next }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (next == walkthrough.steps.lastIndex) "Reveal example solution" else walkthrough.steps[next].title)
-                    }
-                }
+                BellatrixWalkthroughSteps(walkthrough, visibleHint) { visibleHint = it }
             }
         }
         Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1770,6 +1759,26 @@ private fun BellatrixPage() {
             Text(MemorialDedication.NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(MemorialDedication.DATES, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("“${MemorialDedication.QUOTE}”", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
+        }
+    }
+}
+
+@Composable
+internal fun BellatrixWalkthroughSteps(
+    walkthrough: BellatrixWalkthrough.Guide,
+    visibleHint: Int,
+    onReveal: (Int) -> Unit
+) {
+    Text("A curated Rust example, not an analysis of your program.")
+    walkthrough.steps.take(visibleHint + 1).forEach { step ->
+        Text(step.title, style = MaterialTheme.typography.titleSmall)
+        Text(step.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        step.code?.let { CodeBlock(it) }
+    }
+    if (visibleHint < walkthrough.steps.lastIndex) {
+        val next = visibleHint + 1
+        OutlinedButton(onClick = { onReveal(next) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (next == walkthrough.steps.lastIndex) "Reveal example solution" else walkthrough.steps[next].title)
         }
     }
 }

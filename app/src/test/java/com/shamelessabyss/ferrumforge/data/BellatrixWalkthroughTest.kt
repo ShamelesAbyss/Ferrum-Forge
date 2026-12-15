@@ -8,6 +8,9 @@ class BellatrixWalkthroughTest {
     fun usesOnlyRecognizedDiagnostics() {
         val pasted = BellatrixWalkthrough.forInput("error[E0382]: borrow of moved value: label")
         assertNotNull(pasted)
+        assertEquals(pasted, BellatrixWalkthrough.forDiagnosticCode("E0382"))
+        assertNull(BellatrixWalkthrough.forDiagnosticCode("E0308"))
+        assertNull(BellatrixWalkthrough.forDiagnosticCode(null))
         assertEquals(pasted, BellatrixWalkthrough.forInput("E0382"))
         assertNull(BellatrixWalkthrough.forInput("// output mentions E0382"))
         assertNull(BellatrixWalkthrough.forInput("error[E0308]: mismatched types"))

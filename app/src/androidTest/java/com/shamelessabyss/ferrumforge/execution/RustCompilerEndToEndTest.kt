@@ -70,6 +70,7 @@ class RustCompilerEndToEndTest {
         composeRule.onNodeWithText("Send this source to your compiler?").assertIsDisplayed()
         composeRule.onNodeWithText("Send source & compile").performClick()
         awaitVisible("E0308")
+        composeRule.onNodeWithText("Open Bellatrix walkthrough").assertDoesNotExist()
         composeRule.onNodeWithText("E0308", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("DIAGNOSTICS / LOCAL OUTPUT").assertIsDisplayed()
         composeRule.onNodeWithText("Ask Bellatrix offline").performScrollTo().performClick()
@@ -82,6 +83,21 @@ class RustCompilerEndToEndTest {
             composeRule.onAllNodesWithText("Write Rust source").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Write Rust source").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Write Rust source").performTextReplacement(
+            "fn main() { let a = String::from(\"forge\"); let b = a; println!(\"{a} {b}\"); }"
+        )
+        composeRule.onNodeWithText("Shell").performClick()
+        composeRule.onNodeWithText("Compile & run").performClick()
+        composeRule.onNodeWithText("Send source & compile").performClick()
+        awaitVisible("E0382")
+        composeRule.onNodeWithText("Open Bellatrix walkthrough").performScrollTo().performClick()
+        composeRule.onNodeWithText("Trace a moved String").assertIsDisplayed()
+        composeRule.onNodeWithText("One possible solution").assertDoesNotExist()
+        listOf("Explain the move", "Try a related example", "Reveal example solution").forEach {
+            composeRule.onNodeWithText(it).performScrollTo().performClick()
+        }
+        composeRule.onNodeWithText("One possible solution").performScrollTo().assertIsDisplayed()
     }
 
     private fun configureBackendAndAcknowledge(endpoint: String, token: String) {
