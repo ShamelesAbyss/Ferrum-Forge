@@ -117,6 +117,9 @@ import com.shamelessabyss.ferrumforge.data.AcademyProgress
 import com.shamelessabyss.ferrumforge.data.AcademyStarter
 import com.shamelessabyss.ferrumforge.data.lessonCanBeCompleted
 import com.shamelessabyss.ferrumforge.data.quizChoiceOrder
+import com.shamelessabyss.ferrumforge.data.nextQuizVariant
+import com.shamelessabyss.ferrumforge.data.preferredQuizVariant
+import com.shamelessabyss.ferrumforge.data.quizVariant
 import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
@@ -196,6 +199,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var projectFileSwitching by remember { mutableStateOf(false) }
     val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
     val reviewLessons by ProgressStore.reviewLessons(context).collectAsState(initial = emptySet())
+    val savedQuizVariants by ProgressStore.quizVariants(context).collectAsState(initial = null)
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
     var saveMessage by rememberSaveable { mutableStateOf("Loading saved draft…") }
@@ -380,8 +384,9 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ForgeRoute.ACADEMY -> AcademyPage(
                             completedIds = completed,
                             reviewIds = reviewLessons,
-                            onQuizChecked = { lesson, chosen ->
-                                scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen) }
+                            savedQuizVariants = savedQuizVariants,
+                            onQuizChecked = { lesson, chosen, variantId ->
+                                scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen, variantId) }
                             },
                             selectedLesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
                             onSelectLesson = { lessonId = it.id },
@@ -445,7 +450,8 @@ private fun RouteGlyph(mark: String, selected: Boolean) {
 private fun AcademyPage(
     completedIds: Set<String>,
     reviewIds: Set<String>,
-    onQuizChecked: (RustLesson, Int) -> Unit,
+    savedQuizVariants: Set<String>?,
+    onQuizChecked: (RustLesson, Int, String) -> Unit,
     selectedLesson: RustLesson?,
     onSelectLesson: (RustLesson) -> Unit,
     onBack: () -> Unit,
@@ -459,10 +465,16 @@ private fun AcademyPage(
     val progress = remember(completedIds, reviewIds) { AcademyProgress(LessonCatalog.lessons, completedIds, reviewIds) }
     val focus = LocalFocusManager.current
     if (selectedLesson != null) {
+        if (savedQuizVariants == null) {
+            Text("Loading saved practice…")
+            return
+        }
         lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
             LessonDetail(
                 selectedLesson, progress.isComplete(selectedLesson.id), progress.needsReview(selectedLesson.id),
-                onBack, onComplete, onOpenInForge, onQuizChecked = { onQuizChecked(selectedLesson, it) }
+                onBack, onComplete, onOpenInForge,
+                initialVariant = preferredQuizVariant(selectedLesson.id, savedQuizVariants),
+                onQuizChecked = onQuizChecked
             )
         }
         return
@@ -563,12 +575,16 @@ private fun LessonDetail(
     onBack: () -> Unit,
     onComplete: (String) -> Unit,
     onOpenInForge: (String) -> Unit,
-    onQuizChecked: (Int) -> Unit
+    initialVariant: String,
+    onQuizChecked: (RustLesson, Int, String) -> Unit
 ) {
+    var variantId by rememberSaveable(lesson.id) { mutableStateOf(initialVariant) }
+    val variant = quizVariant(lesson.id, variantId)
+    val quiz = remember(lesson, variant) { variant?.forLesson(lesson) ?: lesson }
     var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
     var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
     var choiceOrder by rememberSaveable(lesson.id, lesson.quizQuestion) {
-        mutableStateOf(quizChoiceOrder(lesson.quizOptions.size))
+        mutableStateOf(quizChoiceOrder(quiz.quizOptions.size))
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
@@ -600,10 +616,11 @@ private fun LessonDetail(
         }
         ForgeCard {
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-            Text(lesson.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(quiz.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            variant?.let { CodeBlock(it.code) }
             Column(Modifier.selectableGroup()) {
                 choiceOrder.forEach { index ->
-                    val option = lesson.quizOptions[index]
+                    val option = quiz.quizOptions[index]
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
@@ -621,8 +638,11 @@ private fun LessonDetail(
             }
             if (checked) {
                 Text(
-                    if (chosen == lesson.correctOption) "Correct. The explanation above is the key idea." else "Not quite. Revisit the explanation and try again.",
-                    color = if (chosen == lesson.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                    variant?.feedback?.getOrNull(chosen)?.let {
+                        (if (chosen == quiz.correctOption) "Correct. " else "Not quite. ") + it
+                    } ?: if (chosen == quiz.correctOption) "Correct. The explanation above is the key idea."
+                    else "Not quite. Revisit the explanation and try again.",
+                    color = if (chosen == quiz.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -632,15 +652,17 @@ private fun LessonDetail(
             }
             Button(
                 onClick = {
-                    onQuizChecked(chosen)
+                    onQuizChecked(quiz, chosen, variantId)
                     checked = true
                 },
-                enabled = chosen in lesson.quizOptions.indices && !checked,
+                enabled = chosen in quiz.quizOptions.indices && !checked,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Check answer") }
             if (checked) {
                 TextButton(onClick = {
-                    choiceOrder = quizChoiceOrder(lesson.quizOptions.size)
+                    variantId = nextQuizVariant(lesson.id, variantId)
+                    val nextSize = quizVariant(lesson.id, variantId)?.answers?.size ?: lesson.quizOptions.size
+                    choiceOrder = quizChoiceOrder(nextSize)
                     chosen = -1
                     checked = false
                 }) { Text("Start a new attempt") }
@@ -648,7 +670,7 @@ private fun LessonDetail(
         }
         Button(
             onClick = { onComplete(lesson.id) },
-            enabled = lessonCanBeCompleted(isComplete, checked, chosen, lesson.correctOption),
+            enabled = lessonCanBeCompleted(isComplete, checked, chosen, quiz.correctOption),
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isComplete) "Lesson complete" else "Complete lesson") }
         Spacer(Modifier.height(18.dp))

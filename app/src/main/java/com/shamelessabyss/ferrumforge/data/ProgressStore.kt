@@ -25,10 +25,16 @@ object ProgressStore {
                     .filterValues { it.isDue(now) }.keys
         }
 
-    internal suspend fun recordQuizCheck(context: Context, lesson: RustLesson, chosen: Int) {
+    private val quizVariantsKey = stringSetPreferencesKey("academy_quiz_variants_v1")
+
+    internal fun quizVariants(context: Context): Flow<Set<String>> =
+        context.ferrumDataStore.data.map { it[quizVariantsKey].orEmpty() }
+
+    internal suspend fun recordQuizCheck(context: Context, lesson: RustLesson, chosen: Int, variantId: String) {
         if (chosen !in lesson.quizOptions.indices) return
         val checkedAt = System.currentTimeMillis()
         context.ferrumDataStore.edit { preferences ->
+            preferences[quizVariantsKey] = recordQuizVariant(preferences[quizVariantsKey].orEmpty(), lesson.id, variantId)
             preferences[reviewLessonsKey] = updateQuizReview(preferences[reviewLessonsKey].orEmpty(), lesson, chosen)
             preferences[reviewRhythmKey] = ReviewRhythm.recordInSet(
                 preferences[reviewRhythmKey].orEmpty(), lesson.id, chosen == lesson.correctOption, checkedAt

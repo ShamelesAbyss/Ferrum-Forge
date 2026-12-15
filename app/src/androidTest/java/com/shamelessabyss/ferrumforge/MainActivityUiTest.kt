@@ -513,6 +513,30 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun resultQuickCheckRotatesAndKeepsAttemptAcrossNavigation() {
+        val title = "Result for recoverable failure"
+        val alternate = "Which line prints, and can the program continue after this match?"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+
+        // Exercise remains valid after prior practice on the same install.
+        val originalChoice = "A recoverable failure carrying a value of type"
+        val original = composeRule.onAllNodesWithText(originalChoice, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        val correct = if (original) originalChoice else "out of range, then the program continues"
+        composeRule.onNodeWithText(correct, substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        composeRule.onNodeWithText("Correct.", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Start a new attempt").performScrollTo().performClick()
+
+        val nextPrompt = if (original) alternate else "What does the `Err(E)` variant of `Result<T, E>` represent?"
+        composeRule.onNodeWithText(nextPrompt).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        composeRule.onNodeWithText(nextPrompt).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()
