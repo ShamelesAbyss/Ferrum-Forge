@@ -9,7 +9,7 @@ Implement `elements` in the starter crate without changing its public signature:
 3. Otherwise multiply the lengths. If the product cannot fit into `u64`, return `Overflow`.
 4. A zero-length axis takes precedence over overflow even when it occurs last.
 
-Copy `starter/` somewhere writable and copy this exercise's `tests/` into that copy. Run `cargo test --offline` from the copied crate. Initial failures are expected. Do not edit the checks to make them pass.
+In Ferrum Forge’s Checked Shape walkthrough, choose **Save starter and tests** and extract the ZIP on a computer with Rust and Cargo. Or copy `starter/` somewhere writable and copy this exercise's `tests/` into that copy. Run `cargo test --offline` from the copied crate. Initial failures are expected. Do not edit the checks to make them pass.
 
 Hints, in order: What is the identity value for multiplication? Can you check every axis before multiplying? Look up `u64::checked_mul`; decide how to convert `None` into the right error. The reference is visible separately if you choose to reveal it.
 

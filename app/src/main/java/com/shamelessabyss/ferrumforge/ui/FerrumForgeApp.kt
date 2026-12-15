@@ -1287,7 +1287,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } }
         )
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { HeroCard("PROJECT WORKSHOP", "Real project files.\nKept on your device.", "Create a conventional Cargo layout that you can later export or open in a desktop Rust toolchain.", MaterialTheme.colorScheme.secondary) }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1347,6 +1347,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                 "${completedChallenges.size} marked complete · self-reported · no code execution"
             )
         }
+        item(key = "practice:checked-shape") { CheckedShapePracticeCard() }
         items(ProjectChallengeCatalog.challenges, key = { "challenge:${it.id}" }) { challenge ->
             ProjectChallengeCard(
                 challenge = challenge,

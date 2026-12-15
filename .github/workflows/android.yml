@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 tools/verify_academy_curriculum.py
           python3 tools/verify_checked_shape_exercise.py
+          python3 tools/generate_checked_shape_bundle.py --check
 
       - name: Verify compiler backend formatting, tests, and strict lint
         run: |

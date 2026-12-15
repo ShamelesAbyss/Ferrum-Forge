@@ -356,6 +356,22 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun checkedShapePredictsAndOffersRealTestsWithoutClaimingAppExecution() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Checked Shape walkthrough"))
+        composeRule.onNodeWithText("Open Checked Shape walkthrough").performClick()
+        projects.performScrollToNode(hasText("Predict ZeroDimension"))
+        composeRule.onNodeWithText("Predict ZeroDimension").performClick()
+        projects.performScrollToNode(hasText("earlier overflow", substring = true))
+        composeRule.onNodeWithText("earlier overflow", substring = true).assertIsDisplayed()
+        projects.performScrollToNode(hasText("Save starter and tests"))
+        composeRule.onNodeWithText("Save starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("does not run Cargo", substring = true))
+        composeRule.onNodeWithText("does not run Cargo", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun academySearchOpensNewLessonAndRequiresACheckedAnswer() {
         val academy = composeRule.onNodeWithTag("academy-lesson-list")
         academy.performScrollToNode(hasText("Search lessons"))
@@ -378,7 +394,7 @@ class MainActivityUiTest {
         composeRule.onNodeWithText(lesson).performClick()
         composeRule.onNodeWithText("add", substring = false).performScrollTo().performClick()
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
-        val reviewFlag = "In your review queue."
+        val reviewFlag = "This concept is due for review."
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(reviewFlag, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -389,6 +405,9 @@ class MainActivityUiTest {
         list.performScrollToNode(hasText(lesson))
         composeRule.onNodeWithText(lesson).performClick()
         composeRule.onNodeWithText(reviewFlag, substring = true).performScrollTo().assertIsDisplayed()
+        if (composeRule.onAllNodesWithText("Start a new attempt").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Start a new attempt").performScrollTo().performClick()
+        }
         composeRule.onNodeWithText("add 14", substring = false).performScrollTo().performClick()
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
