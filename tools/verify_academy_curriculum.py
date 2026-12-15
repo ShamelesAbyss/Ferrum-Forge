@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import textwrap
 
 ROOT = Path(__file__).resolve().parents[1]
 LESSONS = ROOT / 'docs/curriculum/lessons.json'
@@ -15,6 +16,34 @@ LEDGER = ROOT / 'docs/curriculum/verification.json'
 EDITION = '2024'
 PINNED = re.search(r'^channel\s*=\s*"([^"]+)"',
                    (ROOT / 'rust-toolchain.toml').read_text(encoding='utf-8'), re.M)[1]
+
+
+def verify_bellatrix_walkthrough(rustc: str, env: dict) -> None:
+    source_file = ROOT / ('app/src/main/java/com/shamelessabyss/ferrumforge/data/'
+                          'BellatrixWalkthrough.kt')
+    snippets = re.findall(r'"""(.*?)"""\.trimIndent\(\)',
+                          source_file.read_text(encoding='utf-8'), flags=re.S)
+    if len(snippets) != 2:
+        raise ValueError('Expected exactly two Bellatrix E0382 display examples')
+    with tempfile.TemporaryDirectory(prefix='bellatrix-e0382-') as tmp:
+        work = Path(tmp)
+        source = work / 'main.rs'
+        binary = work / 'example'
+        broken, fixed = (textwrap.dedent(code).strip() + '\n' for code in snippets)
+        source.write_text(broken, encoding='utf-8')
+        args = [rustc, f'--edition={EDITION}', '--error-format=json', str(source), '-o', str(binary)]
+        result = subprocess.run(args, cwd=tmp, env=env, capture_output=True, text=True, timeout=20)
+        errors = (json.loads(line) for line in result.stderr.splitlines())
+        if result.returncode == 0 or not any(
+            (error.get('code') or {}).get('code') == 'E0382' for error in errors
+        ):
+            raise ValueError(f'Bellatrix example must fail with E0382: {result.stderr}')
+        source.write_text(fixed, encoding='utf-8')
+        invoke(args, work, env)
+        output = invoke([str(binary)], work, env)
+        if output != 'forge\nforge\n':
+            raise ValueError(f'Bellatrix solution returned unexpected stdout: {output!r}')
+    print('Bellatrix: exact E0382 example and working repair checked with rustc')
 
 
 def unique_object(pairs):
@@ -145,6 +174,30 @@ def verify_ownership_observatory(rustc: str, env: dict) -> None:
                 elif result.returncode != 0:
                     raise ValueError(f'{name}: {binding} should be usable: {result.stderr}')
     print('Ownership Observatory: six binding-use contracts checked with rustc')
+    excerpt = ui.read_text(encoding='utf-8')
+    with tempfile.TemporaryDirectory(prefix='academy-borrowing-') as tmp:
+        work = Path(tmp)
+        source = work / 'main.rs'
+        executable = work / ('borrow.exe' if os.name == 'nt' else 'borrow')
+        for variable in ('readThenWrite', 'writeThenRead'):
+            found = re.search(rf'private val {variable} = """(.*?)"""\.trimIndent\(\)', excerpt, re.S)
+            if not found:
+                raise ValueError(f'Cannot find displayed Borrowing Laboratory sample {variable}')
+            source.write_text('fn main() {\n' + found[1] + '\n}\n', encoding='utf-8')
+            command = [rustc, f'--edition={EDITION}', '--error-format=json', str(source), '-o', str(executable)]
+            if variable == 'readThenWrite':
+                invoke(command, work, env)
+                if invoke([str(executable)], work, env) != 'ore\nore!\n':
+                    raise ValueError('Valid borrowing example produced unexpected output')
+            else:
+                result = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=20)
+                errors = [json.loads(line) for line in result.stderr.splitlines()]
+                if result.returncode == 0 or not any(
+                    (error.get('code') or {}).get('code') == 'E0502' for error in errors
+                ):
+                    raise ValueError(f'Overlapping borrows must fail with E0502: {result.stderr}')
+    print('Borrowing Laboratory: read-then-write output and write-then-read E0502 verified')
+
 
 
 def main():
@@ -180,6 +233,7 @@ def main():
             print(f'{row["id"]}: {message}')
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
             failures.append(f'{row["id"]}: {exc}')
+    verify_bellatrix_walkthrough(rustc, env)
     if failures:
         raise SystemExit('\n'.join(failures))
     print(f'{len(lessons)} records checked under Rust {PINNED}, edition {EDITION}')

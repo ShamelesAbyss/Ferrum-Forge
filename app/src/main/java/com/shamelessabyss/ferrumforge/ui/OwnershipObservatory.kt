@@ -2,6 +2,7 @@ package com.shamelessabyss.ferrumforge.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
@@ -57,10 +58,11 @@ internal fun OwnershipObservatory() {
                 val trace = traces[step]
                 Text("Trace ${step + 1} of ${traces.size}", style = MaterialTheme.typography.labelMedium)
                 Text(trace.rust, fontFamily = FontFamily.Monospace)
+                BindingSnapshot("Before the second line", "Holds the value", "Not declared")
                 Text("After the second line, which bindings can you read?")
                 Column(Modifier.selectableGroup()) {
                     listOf("Only second", "Both first and second").forEachIndexed { index, label ->
-                        androidx.compose.foundation.layout.Row(
+                        Row(
                             Modifier.fillMaxWidth()
                                 .selectable(selected = choice == index, enabled = checked == 0, role = Role.RadioButton) {
                                     choice = index
@@ -77,6 +79,15 @@ internal fun OwnershipObservatory() {
                     OutlinedButton(enabled = choice >= 0, onClick = { checked = 1 }) { Text("Check prediction") }
                 } else {
                     val correct = (choice == 1) == trace.firstUsable
+                    BindingSnapshot(
+                        "After the second line",
+                        if (trace.firstUsable) "Keeps its value" else "Value moved out",
+                        when (trace.name) {
+                            "Copy" -> "Receives a copy"
+                            "Clone" -> "Owns cloned text"
+                            else -> "Owns the original String"
+                        }
+                    )
                     Text(
                         (if (correct) "Correct. " else "Not quite. ") + trace.reason,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -84,6 +95,79 @@ internal fun OwnershipObservatory() {
                     OutlinedButton(onClick = { step++; choice = -1; checked = 0 }) {
                         Text(if (step == traces.lastIndex) "Finish trace" else "Next trace")
                     }
+                }
+            }
+        }
+    }
+    BorrowingLaboratory()
+}
+
+@Composable
+private fun BindingSnapshot(title: String, first: String, second: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BindingCell("first", first, Modifier.weight(1f))
+            BindingCell("second", second, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun BindingCell(binding: String, state: String, modifier: Modifier) {
+    Card(modifier) {
+        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+            Text(binding, fontFamily = FontFamily.Monospace)
+            Text(state, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+private val readThenWrite = """
+    let mut word = String::from("ore");
+    let view = &word;
+    println!("{view}");
+    word.push('!');
+    println!("{word}");
+""".trimIndent()
+
+private val writeThenRead = """
+    let mut word = String::from("ore");
+    let view = &word;
+    word.push('!');
+    println!("{view}");
+    println!("{word}");
+""".trimIndent()
+
+@Composable
+private fun BorrowingLaboratory() {
+    var expanded by rememberSaveable { mutableIntStateOf(0) }
+    var answer by rememberSaveable { mutableIntStateOf(-1) }
+    Card {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Borrowing Laboratory", style = MaterialTheme.typography.titleMedium)
+            Text("Find the last use of a shared reference in one straight-line example.")
+            OutlinedButton(onClick = { expanded = 1 - expanded }) {
+                Text(if (expanded == 1) "Hide borrow challenge" else "Open borrow challenge")
+            }
+            if (expanded == 1) {
+                Text("Which order allows word.push to borrow word mutably?")
+                Text("A · Read, then write", style = MaterialTheme.typography.labelLarge)
+                Text(readThenWrite, fontFamily = FontFamily.Monospace)
+                Text("B · Write, then read", style = MaterialTheme.typography.labelLarge)
+                Text(writeThenRead, fontFamily = FontFamily.Monospace)
+                OutlinedButton(onClick = { answer = 0 }) { Text("Choose A: read, then write") }
+                OutlinedButton(onClick = { answer = 1 }) { Text("Choose B: write, then read") }
+                if (answer >= 0) {
+                    Text(
+                        if (answer == 0)
+                            "Correct. The shared borrow can end after println! reads view, before push needs mutable access."
+                        else
+                            "Not quite. println! uses view after push, so the shared borrow overlaps the mutable access. rustc rejects B with E0502.",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                    Text("The name view is still in the block. In A, what matters is that nothing reads it again.")
+                    Text("This is a conceptual exercise with prechecked examples, not an app-run compilation.")
                 }
             }
         }

@@ -126,6 +126,7 @@ import com.shamelessabyss.ferrumforge.data.ProjectChallenge
 import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
 import com.shamelessabyss.ferrumforge.data.ProjectFileListing
+import com.shamelessabyss.ferrumforge.data.BellatrixWalkthrough
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
@@ -1693,6 +1694,8 @@ private fun LibraryPage(context: Context) {
 private fun BellatrixPage() {
     var question by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("I am Bellatrix's offline guide. Ask about ownership, borrowing, mutability, functions, Option, Result, or a supported diagnostic code.") }
+    var walkthroughCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var visibleHint by rememberSaveable { mutableIntStateOf(-1) }
     val focus = LocalFocusManager.current
     var answered by remember { mutableIntStateOf(0) }
     val lift = remember { Animatable(0f) }
@@ -1727,7 +1730,11 @@ private fun BellatrixPage() {
             )
             Button(
                 onClick = {
-                    answer = RustCoach.explain(question)
+                    val walkthrough = BellatrixWalkthrough.forInput(question)
+                    walkthroughCode = walkthrough?.code
+                    visibleHint = -1
+                    answer = walkthrough?.let { "Found ${it.code}. Try the guided walkthrough below." }
+                        ?: RustCoach.explain(question)
                     answered++
                     focus.clearFocus()
                 },
@@ -1738,6 +1745,24 @@ private fun BellatrixPage() {
         ForgeCard {
             Text("BELLATRIX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             Text(answer, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        val walkthrough = walkthroughCode?.let(BellatrixWalkthrough::forInput)
+        if (walkthrough != null) {
+            ForgeCard {
+                Text(walkthrough.title, style = MaterialTheme.typography.titleMedium)
+                Text("A curated Rust example, not an analysis of your program.")
+                walkthrough.steps.take(visibleHint + 1).forEach { step ->
+                    Text(step.title, style = MaterialTheme.typography.titleSmall)
+                    Text(step.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    step.code?.let { CodeBlock(it) }
+                }
+                if (visibleHint < walkthrough.steps.lastIndex) {
+                    val next = visibleHint + 1
+                    OutlinedButton(onClick = { visibleHint = next }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (next == walkthrough.steps.lastIndex) "Reveal example solution" else walkthrough.steps[next].title)
+                    }
+                }
+            }
         }
         Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ForgeCard {

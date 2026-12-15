@@ -56,6 +56,20 @@ class MainActivityUiTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun bellatrixWaitsForExplicitSolutionReveal() {
+        composeRule.onNodeWithText("Bellatrix").performClick()
+        composeRule.onNodeWithText("A Rust question or diagnostic").performTextInput("E0382")
+        composeRule.onNodeWithText("Explain offline").performClick()
+        composeRule.onNodeWithText("One possible solution").assertDoesNotExist()
+        listOf("Find the handoff", "Explain the move", "Try a related example").forEach {
+            composeRule.onNodeWithText(it).performScrollTo().performClick()
+        }
+        composeRule.onNodeWithText("One possible solution").assertDoesNotExist()
+        composeRule.onNodeWithText("Reveal example solution").performScrollTo().performClick()
+        composeRule.onNodeWithText("One possible solution").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun bellatrixExplainsKnownDiagnosticOfflineAndShowsDedication() {
         composeRule.onNodeWithText("Bellatrix").performClick()
         composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
@@ -469,7 +483,9 @@ class MainActivityUiTest {
             composeRule.onNodeWithText(feedback, substring = true).performScrollTo().assertIsDisplayed()
         }
 
+        composeRule.onNodeWithText("Before the second line").performScrollTo().assertIsDisplayed()
         predict("Both first and second", "Not quite. Only second is usable.")
+        composeRule.onNodeWithText("Value moved out").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Forge").performClick()
         composeRule.onNodeWithText("Academy").performClick()
         composeRule.onNodeWithText("Not quite. Only second is usable.", substring = true)
@@ -481,6 +497,19 @@ class MainActivityUiTest {
         predict("Both first and second", "String::clone duplicates the text")
         composeRule.onNodeWithText("Finish trace").performScrollTo().performClick()
         composeRule.onNodeWithText("Trace complete:", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun borrowingLaboratoryLetsLearnerCompareReferenceLastUse() {
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
+        composeRule.onNodeWithText("The ownership idea").performClick()
+        composeRule.onNodeWithText("Open borrow challenge").performScrollTo().performClick()
+        composeRule.onNodeWithText("Choose B: write, then read").performScrollTo().performClick()
+        composeRule.onNodeWithText("rustc rejects B with E0502.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Choose A: read, then write").performScrollTo().performClick()
+        composeRule.onNodeWithText("The shared borrow can end", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
