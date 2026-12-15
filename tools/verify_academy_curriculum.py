@@ -50,7 +50,8 @@ def invoke(argv, cwd, env):
     result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True,
                             text=True, timeout=20, errors='replace')
     if result.returncode:
-        raise RuntimeError(f'{argv[0]} exited {result.returncode}: {result.stderr}')
+        # rustdoc and Cargo test harness diagnostics can appear on stdout.
+        raise RuntimeError(f'{argv[0]} exited {result.returncode}: {result.stderr}{result.stdout}')
     return result.stdout
 
 
@@ -125,15 +126,21 @@ def main():
         print(f'{len(lessons)} lessons; {len({row["chapter"] for row in lessons})} stages')
         print(json.dumps(Counter(c['kind'] for c in ledger.values()), sort_keys=True))
         return
-    rustc = os.getenv('FERRUM_RUSTC_PATH', 'rustc')
-    cargo = os.getenv('FERRUM_CARGO_PATH', 'cargo')
-    env = dict(os.environ, CARGO_NET_OFFLINE='true', RUSTC=rustc)
+    env = dict(os.environ, CARGO_NET_OFFLINE='true')
     env.pop('SERVICE_API_KEY', None)
     env.pop('CARGO_TARGET_DIR', None)
-    if invoke([rustc, '--version'], ROOT, env).split()[1] != PINNED:
-        raise ValueError(f'Expected rustc {PINNED}')
-    if invoke([cargo, '--version'], ROOT, env).split()[1] != PINNED:
-        raise ValueError(f'Expected cargo {PINNED}')
+
+    # Cargo fixtures run outside the repository's rust-toolchain.toml scope.
+    # Do not allow the host's default rustdoc or Cargo to mix toolchains there.
+    def pinned_tool(name):
+        override = env.get(f'FERRUM_{name.upper()}_PATH')
+        return override or invoke(['rustup', 'which', '--toolchain', PINNED, name], ROOT, env).strip()
+
+    rustc, cargo, rustdoc = map(pinned_tool, ['rustc', 'cargo', 'rustdoc'])
+    env.update(RUSTC=rustc, RUSTDOC=rustdoc, RUSTUP_TOOLCHAIN=PINNED)
+    for name, tool in [('rustc', rustc), ('cargo', cargo), ('rustdoc', rustdoc)]:
+        if invoke([tool, '--version'], ROOT, env).split()[1] != PINNED:
+            raise ValueError(f'Expected {name} {PINNED}')
     failures = []
     for i, row in enumerate(lessons):
         try:

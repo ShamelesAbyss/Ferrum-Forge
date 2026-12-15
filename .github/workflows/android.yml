@@ -35,8 +35,10 @@ jobs:
           rustup component add clippy rustfmt --toolchain 1.97.1
           echo "FERRUM_RUSTC_PATH=$(rustup which rustc --toolchain 1.97.1)" >> "$GITHUB_ENV"
 
-      - name: Verify Academy curriculum examples
-        run: python3 tools/verify_academy_curriculum.py
+      - name: Verify Academy curriculum examples and practice contract
+        run: |
+          python3 tools/verify_academy_curriculum.py
+          python3 tools/verify_checked_shape_exercise.py
 
       - name: Verify compiler backend formatting, tests, and strict lint
         run: |
