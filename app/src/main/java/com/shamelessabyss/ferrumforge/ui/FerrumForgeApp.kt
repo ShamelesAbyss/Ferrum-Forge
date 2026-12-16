@@ -114,6 +114,7 @@ import com.shamelessabyss.ferrumforge.R
 import com.shamelessabyss.ferrumforge.data.KnowledgeArticle
 import com.shamelessabyss.ferrumforge.data.replacementFitsEditor
 import com.shamelessabyss.ferrumforge.data.sourceFitsEditor
+import com.shamelessabyss.ferrumforge.data.AcademyEvidence
 import com.shamelessabyss.ferrumforge.data.AcademyProgress
 import com.shamelessabyss.ferrumforge.data.AcademyStarter
 import com.shamelessabyss.ferrumforge.data.lessonCanBeCompleted
@@ -200,8 +201,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var projectFileSwitching by remember { mutableStateOf(false) }
     var openingLessonCopy by remember { mutableStateOf(false) }
     var lessonCopyStatus by rememberSaveable { mutableStateOf("") }
-    val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
-    val reviewLessons by ProgressStore.reviewLessons(context).collectAsState(initial = emptySet())
+    val academyEvidence by ProgressStore.academyEvidence(context).collectAsState(initial = null)
     val savedQuizVariants by ProgressStore.quizVariants(context).collectAsState(initial = null)
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
@@ -426,8 +426,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                     routeStateHolder.SaveableStateProvider(selectedRoute.name) {
                     when (selectedRoute) {
                         ForgeRoute.ACADEMY -> AcademyPage(
-                            completedIds = completed,
-                            reviewIds = reviewLessons,
+                            evidence = academyEvidence,
                             savedQuizVariants = savedQuizVariants,
                             onQuizChecked = { lesson, chosen, variantId ->
                                 scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen, variantId) }
@@ -495,8 +494,7 @@ private fun RouteGlyph(mark: String, selected: Boolean) {
 
 @Composable
 private fun AcademyPage(
-    completedIds: Set<String>,
-    reviewIds: Set<String>,
+    evidence: AcademyEvidence?,
     savedQuizVariants: Set<String>?,
     onQuizChecked: (RustLesson, Int, String) -> Unit,
     selectedLesson: RustLesson?,
@@ -511,7 +509,13 @@ private fun AcademyPage(
     var query by rememberSaveable { mutableStateOf("") }
     var unfinishedOnly by rememberSaveable { mutableStateOf(false) }
     var reviewOnly by rememberSaveable { mutableStateOf(false) }
-    val progress = remember(completedIds, reviewIds) { AcademyProgress(LessonCatalog.lessons, completedIds, reviewIds) }
+    if (evidence == null) {
+        Text("Loading saved Academy progress…")
+        return
+    }
+    val progress = remember(evidence) {
+        AcademyProgress(LessonCatalog.lessons, evidence.completed, evidence.due, evidence.checked)
+    }
     val focus = LocalFocusManager.current
     if (selectedLesson != null) {
         if (savedQuizVariants == null) {
@@ -522,6 +526,7 @@ private fun AcademyPage(
             LessonDetail(
                 selectedLesson, progress.isComplete(selectedLesson.id), progress.needsReview(selectedLesson.id),
                 onBack, onComplete, canOpenInForge, lessonCopyStatus, onOpenInForge,
+                hasConceptualCheck = progress.hasConceptualCheck(selectedLesson.id),
                 initialVariant = preferredQuizVariant(selectedLesson.id, savedQuizVariants),
                 onQuizChecked = onQuizChecked
             )
@@ -552,7 +557,13 @@ private fun AcademyPage(
                     )
                     Text("About ${progress.remainingMinutes} minutes of lessons left",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("Completion records lesson work and a conceptual check, not verified coding skill.",
+                    Text("Lesson completion is a saved course marker; earlier completions stay as recorded.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("Conceptual checks recorded: ${progress.checkedCount} lessons",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Concepts due for review: ${progress.reviewCount} lessons",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Coding tests: not tracked here. Run the exported Cargo tests to check your code against the exercise requirements.",
                         style = MaterialTheme.typography.bodySmall)
                     if (query.isBlank() && !reviewOnly) progress.nextLesson?.let { next ->
                         OutlinedButton(onClick = { onSelectLesson(next) }, modifier = Modifier.fillMaxWidth()) {
@@ -626,6 +637,7 @@ private fun LessonDetail(
     canOpenInForge: Boolean,
     lessonCopyStatus: String,
     onOpenInForge: (RustLesson) -> Unit,
+    hasConceptualCheck: Boolean,
     initialVariant: String,
     onQuizChecked: (RustLesson, Int, String) -> Unit
 ) {
@@ -659,6 +671,10 @@ private fun LessonDetail(
         when (lesson.id) {
             "ownership-intro" -> OwnershipObservatory()
             "map-filter" -> IteratorTrace()
+            "vec" -> CodeReviewPractice()
+            "option" -> OptionRepairCard()
+            "question-mark" -> QuestionMarkDiagnostic()
+            "integration-tests" -> BoundaryWorkshopCard()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -676,6 +692,9 @@ private fun LessonDetail(
         }
         ForgeCard {
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            if (hasConceptualCheck) {
+                Text("Conceptual check recorded for this lesson.", style = MaterialTheme.typography.bodySmall)
+            }
             Text(quiz.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             variant?.let { CodeBlock(it.code) }
             Column(Modifier.selectableGroup()) {
@@ -1498,6 +1517,7 @@ private fun ProjectChallengeCard(
             TextButton(onClick = onToggleCompleted) {
                 Text(if (isCompleted) "Clear completion mark" else "Mark as complete")
             }
+            if (challenge.id == "log-inspector") LogInspectorPath()
             if (onCreateStarter != null) {
                 OutlinedButton(onClick = onCreateStarter, enabled = !creatingStarter) {
                     Text(if (creatingStarter) "Creating copy…" else "Create Stockroom starter")

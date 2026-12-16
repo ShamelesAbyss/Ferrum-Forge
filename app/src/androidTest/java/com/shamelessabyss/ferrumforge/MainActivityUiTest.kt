@@ -603,6 +603,108 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun optionRepairKeepsLearnerCodeWithoutClaimingCompilation() {
+        val title = "Option for optional values"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open Option repair").performScrollTo().performClick()
+        val field = composeRule.onNodeWithText("Repair the Rust function body")
+        field.performScrollTo().performTextReplacement("readings.get(index).copied()")
+        composeRule.onNodeWithText("Show repair hint").performScrollTo().performClick()
+        composeRule.onNodeWithText("Look up slice get", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        field.performScrollTo()
+        assertEquals("readings.get(index).copied()", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithText("Ferrum does not compile or grade this draft.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export repair and tests").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun questionMarkDiagnosticContrastsPanicWithErrorPropagation() {
+        val title = "Propagating errors with ?"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open E0277 lab").performScrollTo().performClick()
+        composeRule.onNodeWithText("Keep u8 and use unwrap").performScrollTo().performClick()
+        composeRule.onNodeWithText("it panics on Err", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Return Result and wrap success in Ok").performScrollTo().performClick()
+        composeRule.onNodeWithText("Trace valid input: 9").performScrollTo().performClick()
+        composeRule.onNodeWithText("Caller receives Ok(9)", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Trace invalid input: ore").performScrollTo().performClick()
+        composeRule.onNodeWithText("Caller receives Err", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun boundaryWorkshopKeepsLearnerTestsAndExplainsTheVerificationStep() {
+        val title = "Integration and documentation tests"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open boundary workshop").performScrollTo().performClick()
+        val editor = composeRule.onNodeWithText("Write Rust integration tests")
+        val draft = "#[test] fn upper() { assert_eq!(display_percent(100), 100); }"
+        editor.performScrollTo().performTextReplacement(draft)
+        composeRule.onNodeWithText("Show boundary hint").performScrollTo().performClick()
+        composeRule.onNodeWithText("Try just below", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        editor.performScrollTo()
+        assertEquals(draft, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithText("Export workshop and your tests").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun academySeparatesConceptualEvidenceFromCodingTests() {
+        val list = composeRule.onNodeWithTag("academy-lesson-list")
+        list.performScrollToNode(hasText("Conceptual checks recorded:", substring = true))
+        composeRule.onNodeWithText("Conceptual checks recorded:", substring = true).assertIsDisplayed()
+        list.performScrollToNode(hasText("Coding tests: not tracked here.", substring = true))
+        composeRule.onNodeWithText("Coding tests: not tracked here.", substring = true).assertIsDisplayed()
+        val title = "Parsing commands with slice patterns"
+        list.performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("add 14", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        val label = "Conceptual check recorded for this lesson."
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun logInspectorOffersAnIncrementalBuildAndOfflineTests() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Log Inspector build path"))
+        composeRule.onNodeWithText("Open Log Inspector build path").performClick()
+        projects.performScrollToNode(hasText("Save Log Inspector starter and tests"))
+        composeRule.onNodeWithText("Save Log Inspector starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("Hide Log Inspector build path"))
+        composeRule.onNodeWithText("Hide Log Inspector build path").performClick()
+        composeRule.onNodeWithText("Save Log Inspector starter and tests").assertDoesNotExist()
+    }
+
+    @Test
+    fun codeReviewFindsARegressionRatherThanTrustingASuggestion() {
+        val lesson = "Vectors for growable sequences"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(lesson))
+        composeRule.onNodeWithText(lesson).performClick()
+        composeRule.onNodeWithText("Open code review").performScrollTo().performClick()
+        composeRule.onNodeWithText("It always sorts the page numbers").performScrollTo().performClick()
+        composeRule.onNodeWithText("dedup does not sort.", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Separated duplicates might survive").performScrollTo().performClick()
+        composeRule.onNodeWithText("vec![2, 2, 1]").performScrollTo().performClick()
+        composeRule.onNodeWithText("Adjacent repeats are worth testing", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("vec![3, 1, 3, 2]").performScrollTo().performClick()
+        composeRule.onNodeWithText("Suggested: [3, 1, 3, 2]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sorting first: [1, 2, 3]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Order-preserving repair: [3, 1, 2]").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun academyExampleKeepsTheStandaloneDraftEditableAndUnchanged() {
         val context = composeRule.activity
         val original = runBlocking { LocalProjectStore.readDraft(context) }

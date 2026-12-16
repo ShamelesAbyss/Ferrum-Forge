@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -222,6 +223,159 @@ def verify_iterator_trace(rustc: str, env: dict) -> None:
     print('Iterator Trace: exact displayed sample compiled and ordered output checked')
 
 
+def verify_question_mark_diagnostic(rustc: str, env: dict) -> None:
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/QuestionMarkDiagnostic.kt'
+    content = ui.read_text(encoding='utf-8')
+    with tempfile.TemporaryDirectory(prefix='academy-question-mark-') as tmp:
+        work = Path(tmp)
+        source = work / 'main.rs'
+        exe = work / ('diagnostic.exe' if os.name == 'nt' else 'diagnostic')
+        for name in ('brokenQuestionMark', 'repairedQuestionMark'):
+            program = re.search(rf'private val {name} = """(.*?)"""\.trimIndent\(\)', content, re.S)
+            if not program:
+                raise ValueError(f'Cannot find displayed question-mark specimen {name}')
+            caller = r"""
+fn main() {
+    for input in ["9", "ore"] {
+        match read_level(input) {
+            Ok(level) => println!("Ok({level})"),
+            Err(_) => println!("Err"),
+        }
+    }
+}
+"""
+            source.write_text(program[1] + (caller if name == 'repairedQuestionMark' else '\nfn main() {}\n'),
+                              encoding='utf-8')
+            command = [rustc, f'--edition={EDITION}', '--error-format=json', str(source), '-o', str(exe)]
+            if name == 'brokenQuestionMark':
+                result = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=20)
+                errors = [json.loads(line) for line in result.stderr.splitlines()]
+                if result.returncode == 0 or not any(
+                    (error.get('code') or {}).get('code') == 'E0277' for error in errors
+                ):
+                    raise ValueError(f'Broken question-mark example must produce E0277: {result.stderr}')
+            else:
+                invoke(command, work, env)
+                if invoke([str(exe)], work, env) != 'Ok(9)\nErr\n':
+                    raise ValueError('Question-mark repair returned an unexpected caller result')
+    print('Diagnostic Lab: E0277 and repaired success/error paths verified')
+
+
+def verify_boundary_workshop(rustc: str, env: dict) -> None:
+    data = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/data/BoundaryWorkshop.kt'
+    content = data.read_text(encoding='utf-8')
+
+    def shown(name):
+        found = re.search(rf'internal val {name} = """(.*?)"""\.trimIndent\(\)', content, re.S)
+        if not found:
+            raise ValueError(f'Boundary workshop is missing the shown fixture {name}')
+        return found[1]
+
+    original = shown('boundaryBuggyExample')
+    smoke = shown('boundaryStarterTest')
+    boundary_tests = r"""
+#[test]
+fn upper_edge() {
+    for (raw, expected) in [(99, 99), (100, 100), (101, 100), (i32::MAX, 100)] {
+        assert_eq!(display_percent(raw), expected);
+    }
+}
+
+#[test]
+fn lower_edge() {
+    for (raw, expected) in [(i32::MIN, 0), (-1, 0), (0, 0), (1, 1)] {
+        assert_eq!(display_percent(raw), expected);
+    }
+}
+"""
+    cases = [
+        ('shown starter misses the defect', original, smoke, True),
+        ('learner boundary tests reject starter', original, smoke + boundary_tests, False),
+        ('learner boundary tests reject upper overrun', original.replace('clamp(0, 99)', 'clamp(0, 101)'), smoke + boundary_tests, False),
+        ('learner boundary tests reject lower overrun', original.replace('clamp(0, 99)', 'clamp(1, 100)'), smoke + boundary_tests, False),
+        ('learner boundary tests accept spec', original.replace('clamp(0, 99)', 'clamp(0, 100)'), smoke + boundary_tests, True),
+    ]
+    with tempfile.TemporaryDirectory(prefix='academy-boundary-') as tmp:
+        work = Path(tmp)
+        source = work / 'fixture.rs'
+        exe = work / ('fixture.exe' if os.name == 'nt' else 'fixture')
+        for name, rust, tests, expected in cases:
+            source.write_text(rust + '\n' + tests, encoding='utf-8')
+            invoke([rustc, f'--edition={EDITION}', '--test', str(source), '-o', str(exe)], work, env)
+            result = subprocess.run([str(exe)], cwd=work, env=env, capture_output=True, text=True, timeout=20)
+            if (result.returncode == 0) != expected or not expected and '2 passed; 1 failed' not in result.stdout:
+                raise ValueError(f'Boundary workshop check {name!r} failed: {result.stdout}{result.stderr}')
+    print('Boundary workshop: passing smoke test, rejecting three defective implementations, accepting specification')
+
+
+def verify_log_inspector(cargo: str, env: dict) -> None:
+    bundle = ROOT / 'app/src/main/assets/academy/practice/log-inspector'
+    expected = {'Cargo.toml', 'README.md', 'sample.log', 'src/lib.rs', 'tests/acceptance.rs'}
+    if {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()} != expected:
+        raise ValueError('Unexpected Log Inspector starter files')
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/LogInspectorPath.kt'
+    export = re.search(r'private val logInspectorFiles = listOf\(([^\n]+)\)', ui.read_text(encoding='utf-8'))
+    if not export or set(re.findall(r'"([^"]+)"', export[1])) != expected:
+        raise ValueError('Log Inspector export does not match the verified starter')
+    with tempfile.TemporaryDirectory(prefix='academy-log-inspector-') as tmp:
+        work = Path(tmp) / 'starter'
+        shutil.copytree(bundle, work)
+        command = [cargo, 'test', '--offline', '--test', 'acceptance']
+        starter = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
+        if starter.returncode == 0 or '1 passed; 4 failed' not in starter.stdout:
+            raise ValueError('Starter must compile and expose incomplete stages: ' + starter.stdout + starter.stderr)
+        path = work / 'src/lib.rs'
+        header = path.read_text(encoding='utf-8').split('pub fn parse_line(', 1)[0]
+        reference = (ROOT / 'tools/fixtures/log-inspector-implementation.rs').read_text(encoding='utf-8')
+        path.write_text(header + reference, encoding='utf-8')
+        for stage, count in (('stage1', 2), ('stage2', 1), ('stage3', 2)):
+            output = invoke(command + [stage], work, env)
+            if f'{count} passed; 0 failed' not in output:
+                raise ValueError(f'Acceptance stage {stage} did not run {count} checks: {output}')
+        output = invoke(command, work, env)
+        if '5 passed; 0 failed' not in output:
+            raise ValueError(f'Log Inspector acceptance run did not exercise all five tests: {output}')
+    print('Log Inspector: starter incomplete as designed; all five staged acceptance checks pass on reference')
+
+
+def verify_code_review(rustc: str, env: dict) -> None:
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/CodeReviewPractice.kt'
+    content = ui.read_text(encoding='utf-8')
+
+    def displayed(name, pattern):
+        match = re.search(pattern.format(name=name), content, re.S)
+        if not match:
+            raise ValueError(f'Code Review is missing {name}')
+        return match[1]
+
+    specimen_pattern = r'private val {name} = """(.*?)"""\.trimIndent\(\)'
+    const_pattern = r'private const val {name} = "([^"\n]+)"'
+    proposed = displayed('suggestedCode', specimen_pattern)
+    repaired = displayed('reviewedCode', specimen_pattern)
+    if proposed.count('pages.dedup();') != 1:
+        raise ValueError('Expected suggestion to show exactly one dedup call')
+    cases = (
+        (proposed, displayed('suggestedOutput', const_pattern)),
+        (proposed.replace('pages.dedup();', 'pages.sort_unstable(); pages.dedup();'), displayed('sortedOutput', const_pattern)),
+        (repaired, displayed('reviewedOutput', const_pattern)),
+    )
+    if len({output for _, output in cases}) != 3:
+        raise ValueError('The review test must distinguish both faults from the repair')
+    input_ = displayed('reviewInput', const_pattern)
+    with tempfile.TemporaryDirectory(prefix='academy-review-') as tmp:
+        work = Path(tmp)
+        source = work / 'review.rs'
+        exe = work / ('review.exe' if os.name == 'nt' else 'review')
+        for code, expected in cases:
+            source.write_text(code + '\nfn main() { println!("{:?}", unique_pages(' + input_ + ')); }\n',
+                              encoding='utf-8')
+            invoke([rustc, f'--edition={EDITION}', str(source), '-o', str(exe)], work, env)
+            actual = invoke([str(exe)], work, env)
+            if actual != expected + '\n':
+                raise ValueError(f'Code Review displayed output {expected!r}, but rustc produced {actual!r}')
+    print('Code Review: exact regression distinguishes the adjacent-only and sorted bugs from the repair')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -248,6 +402,10 @@ def main():
             raise ValueError(f'Expected {name} {PINNED}')
     verify_ownership_observatory(rustc, env)
     verify_iterator_trace(rustc, env)
+    verify_code_review(rustc, env)
+    verify_question_mark_diagnostic(rustc, env)
+    verify_boundary_workshop(rustc, env)
+    verify_log_inspector(cargo, env)
     failures = []
     for i, row in enumerate(lessons):
         try:
