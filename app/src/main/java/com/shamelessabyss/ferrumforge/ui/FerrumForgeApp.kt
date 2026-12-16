@@ -306,15 +306,20 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
 
     fun openStandaloneDraft() {
         if (projectFileSwitching || !draftLoaded || activeProjectFolder == null) return
-        val from = activeProjectFolder
+        val fromFolder = activeProjectFolder
+        val fromFile = activeProjectFile
+        fun stillCurrent(): Boolean = route == ForgeRoute.FORGE.name && !projectFileSwitching &&
+            activeProjectFolder == fromFolder && activeProjectFile == fromFile
         scope.launch {
             runCatching { LocalProjectStore.readDraft(context) }.fold(
                 { source ->
-                    if (route == ForgeRoute.FORGE.name && activeProjectFolder == from) {
-                        openProjectTarget(null, "main.rs", source)
-                    }
+                    if (stillCurrent()) openProjectTarget(null, "main.rs", source)
                 },
-                { saveMessage = "Could not reopen the standalone draft. The project is still open." }
+                {
+                    if (stillCurrent()) {
+                        saveMessage = "Could not reopen the standalone draft. The project is still open."
+                    }
+                }
             )
         }
     }

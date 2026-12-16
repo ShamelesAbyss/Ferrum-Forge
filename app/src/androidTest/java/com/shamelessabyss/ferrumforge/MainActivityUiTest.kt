@@ -634,9 +634,7 @@ class MainActivityUiTest {
                 .single { it.folder !in before && it.name.startsWith("lesson-first-program-") }
             assertEquals(standalone, runBlocking { LocalProjectStore.readDraft(context) })
             editor.performScrollTo().performTextReplacement(editedLesson)
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                File(copy.folder, "src/main.rs").readText() == editedLesson
-            }
+            // Switch directly, without waiting on the editor's debounced autosave.
             composeRule.onNodeWithText("Open standalone draft").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 runCatching { editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == standalone }
