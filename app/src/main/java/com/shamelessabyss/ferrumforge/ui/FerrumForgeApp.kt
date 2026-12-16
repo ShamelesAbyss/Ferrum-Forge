@@ -1452,6 +1452,7 @@ private fun ProjectChallengeCard(
             TextButton(onClick = onToggleCompleted) {
                 Text(if (isCompleted) "Clear completion mark" else "Mark as complete")
             }
+            if (challenge.id == "log-inspector") LogInspectorPath()
             if (onCreateStarter != null) {
                 OutlinedButton(onClick = onCreateStarter, enabled = !creatingStarter) {
                     Text(if (creatingStarter) "Creating copy…" else "Create Stockroom starter")

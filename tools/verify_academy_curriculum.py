@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -307,6 +308,36 @@ fn lower_edge() {
     print('Boundary workshop: passing smoke test, rejecting three defective implementations, accepting specification')
 
 
+def verify_log_inspector(cargo: str, env: dict) -> None:
+    bundle = ROOT / 'app/src/main/assets/academy/practice/log-inspector'
+    expected = {'Cargo.toml', 'README.md', 'sample.log', 'src/lib.rs', 'tests/acceptance.rs'}
+    if {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()} != expected:
+        raise ValueError('Unexpected Log Inspector starter files')
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/LogInspectorPath.kt'
+    export = re.search(r'private val logInspectorFiles = listOf\(([^\n]+)\)', ui.read_text(encoding='utf-8'))
+    if not export or set(re.findall(r'"([^"]+)"', export[1])) != expected:
+        raise ValueError('Log Inspector export does not match the verified starter')
+    with tempfile.TemporaryDirectory(prefix='academy-log-inspector-') as tmp:
+        work = Path(tmp) / 'starter'
+        shutil.copytree(bundle, work)
+        command = [cargo, 'test', '--offline', '--test', 'acceptance']
+        starter = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
+        if starter.returncode == 0 or '1 passed; 4 failed' not in starter.stdout:
+            raise ValueError('Starter must compile and expose incomplete stages: ' + starter.stdout + starter.stderr)
+        path = work / 'src/lib.rs'
+        header = path.read_text(encoding='utf-8').split('pub fn parse_line(', 1)[0]
+        reference = (ROOT / 'tools/fixtures/log-inspector-implementation.rs').read_text(encoding='utf-8')
+        path.write_text(header + reference, encoding='utf-8')
+        for stage, count in (('stage1', 2), ('stage2', 1), ('stage3', 2)):
+            output = invoke(command + [stage], work, env)
+            if f'{count} passed; 0 failed' not in output:
+                raise ValueError(f'Acceptance stage {stage} did not run {count} checks: {output}')
+        output = invoke(command, work, env)
+        if '5 passed; 0 failed' not in output:
+            raise ValueError(f'Log Inspector acceptance run did not exercise all five tests: {output}')
+    print('Log Inspector: starter incomplete as designed; all five staged acceptance checks pass on reference')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -335,6 +366,7 @@ def main():
     verify_iterator_trace(rustc, env)
     verify_question_mark_diagnostic(rustc, env)
     verify_boundary_workshop(rustc, env)
+    verify_log_inspector(cargo, env)
     failures = []
     for i, row in enumerate(lessons):
         try:

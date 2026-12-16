@@ -674,6 +674,19 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun logInspectorOffersAnIncrementalBuildAndOfflineTests() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Log Inspector build path"))
+        composeRule.onNodeWithText("Open Log Inspector build path").performClick()
+        projects.performScrollToNode(hasText("Save Log Inspector starter and tests"))
+        composeRule.onNodeWithText("Save Log Inspector starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("Hide Log Inspector build path"))
+        composeRule.onNodeWithText("Hide Log Inspector build path").performClick()
+        composeRule.onNodeWithText("Save Log Inspector starter and tests").assertDoesNotExist()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()

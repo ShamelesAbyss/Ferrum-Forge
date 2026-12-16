@@ -1,0 +1,7 @@
+08:10|INFO|reader|started
+broken line
+
+08:11|WARN|parser|Disk | Queue backlog
+08:12|DEBUG|parser|unsupported severity
+08:13|WARN|queue|disk warming
+08:14|ERROR|parser|invalid sample
