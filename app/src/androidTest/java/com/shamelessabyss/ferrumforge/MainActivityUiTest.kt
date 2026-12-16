@@ -637,6 +637,24 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun boundaryWorkshopKeepsLearnerTestsAndExplainsTheVerificationStep() {
+        val title = "Integration and documentation tests"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open boundary workshop").performScrollTo().performClick()
+        val editor = composeRule.onNodeWithText("Write Rust integration tests")
+        val draft = "#[test] fn upper() { assert_eq!(display_percent(100), 100); }"
+        editor.performScrollTo().performTextReplacement(draft)
+        composeRule.onNodeWithText("Show boundary hint").performScrollTo().performClick()
+        composeRule.onNodeWithText("Try just below", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        editor.performScrollTo()
+        assertEquals(draft, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithText("Export workshop and your tests").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()

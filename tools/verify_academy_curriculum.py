@@ -260,6 +260,53 @@ fn main() {
     print('Diagnostic Lab: E0277 and repaired success/error paths verified')
 
 
+def verify_boundary_workshop(rustc: str, env: dict) -> None:
+    data = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/data/BoundaryWorkshop.kt'
+    content = data.read_text(encoding='utf-8')
+
+    def shown(name):
+        found = re.search(rf'internal val {name} = """(.*?)"""\.trimIndent\(\)', content, re.S)
+        if not found:
+            raise ValueError(f'Boundary workshop is missing the shown fixture {name}')
+        return found[1]
+
+    original = shown('boundaryBuggyExample')
+    smoke = shown('boundaryStarterTest')
+    boundary_tests = r"""
+#[test]
+fn upper_edge() {
+    for (raw, expected) in [(99, 99), (100, 100), (101, 100), (i32::MAX, 100)] {
+        assert_eq!(display_percent(raw), expected);
+    }
+}
+
+#[test]
+fn lower_edge() {
+    for (raw, expected) in [(i32::MIN, 0), (-1, 0), (0, 0), (1, 1)] {
+        assert_eq!(display_percent(raw), expected);
+    }
+}
+"""
+    cases = [
+        ('shown starter misses the defect', original, smoke, True),
+        ('learner boundary tests reject starter', original, smoke + boundary_tests, False),
+        ('learner boundary tests reject upper overrun', original.replace('clamp(0, 99)', 'clamp(0, 101)'), smoke + boundary_tests, False),
+        ('learner boundary tests reject lower overrun', original.replace('clamp(0, 99)', 'clamp(1, 100)'), smoke + boundary_tests, False),
+        ('learner boundary tests accept spec', original.replace('clamp(0, 99)', 'clamp(0, 100)'), smoke + boundary_tests, True),
+    ]
+    with tempfile.TemporaryDirectory(prefix='academy-boundary-') as tmp:
+        work = Path(tmp)
+        source = work / 'fixture.rs'
+        exe = work / ('fixture.exe' if os.name == 'nt' else 'fixture')
+        for name, rust, tests, expected in cases:
+            source.write_text(rust + '\n' + tests, encoding='utf-8')
+            invoke([rustc, f'--edition={EDITION}', '--test', str(source), '-o', str(exe)], work, env)
+            result = subprocess.run([str(exe)], cwd=work, env=env, capture_output=True, text=True, timeout=20)
+            if (result.returncode == 0) != expected or not expected and '2 passed; 1 failed' not in result.stdout:
+                raise ValueError(f'Boundary workshop check {name!r} failed: {result.stdout}{result.stderr}')
+    print('Boundary workshop: passing smoke test, rejecting three defective implementations, accepting specification')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -287,6 +334,7 @@ def main():
     verify_ownership_observatory(rustc, env)
     verify_iterator_trace(rustc, env)
     verify_question_mark_diagnostic(rustc, env)
+    verify_boundary_workshop(rustc, env)
     failures = []
     for i, row in enumerate(lessons):
         try:

@@ -611,6 +611,7 @@ private fun LessonDetail(
             "map-filter" -> IteratorTrace()
             "option" -> OptionRepairCard()
             "question-mark" -> QuestionMarkDiagnostic()
+            "integration-tests" -> BoundaryWorkshopCard()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
