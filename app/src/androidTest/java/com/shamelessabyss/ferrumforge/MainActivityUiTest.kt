@@ -603,6 +603,59 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun academyExampleKeepsTheStandaloneDraftEditableAndUnchanged() {
+        val context = composeRule.activity
+        val original = runBlocking { LocalProjectStore.readDraft(context) }
+        val before = runBlocking { LocalProjectStore.listProjects(context) }.map { it.folder }.toSet()
+        val standalone = original + "\n// Preserve this standalone draft"
+        val editedLesson = "fn main() { println!(\"lesson copy edited\"); }"
+        try {
+            composeRule.onNodeWithText("Forge").performClick()
+            val editor = composeRule.onNodeWithText("Write Rust source")
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Write Rust source").fetchSemanticsNodes().isNotEmpty()
+            }
+            editor.performScrollTo().performTextReplacement(standalone)
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runBlocking { LocalProjectStore.readDraft(context) } == standalone
+            }
+
+            composeRule.onNodeWithText("Academy").performClick()
+            val title = "Your first Rust program"
+            composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+            composeRule.onNodeWithText(title).performClick()
+            composeRule.onNodeWithText("without replacing your draft", substring = true)
+                .performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Open example in Forge").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Open standalone draft").fetchSemanticsNodes().isNotEmpty()
+            }
+            val copy = runBlocking { LocalProjectStore.listProjects(context) }
+                .single { it.folder !in before && it.name.startsWith("lesson-first-program-") }
+            assertEquals(standalone, runBlocking { LocalProjectStore.readDraft(context) })
+            editor.performScrollTo().performTextReplacement(editedLesson)
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                File(copy.folder, "src/main.rs").readText() == editedLesson
+            }
+            composeRule.onNodeWithText("Open standalone draft").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runCatching { editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == standalone }
+                    .getOrDefault(false)
+            }
+            assertEquals(editedLesson, File(copy.folder, "src/main.rs").readText())
+            editor.performScrollTo().performTextReplacement(original)
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runBlocking { LocalProjectStore.readDraft(context) } == original
+            }
+        } finally {
+            runBlocking { LocalProjectStore.saveDraft(context, original) }
+            runBlocking { LocalProjectStore.listProjects(context) }.filter {
+                it.folder !in before && it.name.startsWith("lesson-first-program-")
+            }.forEach { File(it.folder).deleteRecursively() }
+        }
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()
