@@ -16,7 +16,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_commit.message == 'Queue v1.2.0 | Ascendancy (one-shot)'
+      github.event.workflow_run.head_commit.message == 'Queue v1.2.0 | Ascendancy (verified CI selection)'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -25,7 +25,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE: ${{ github.event.workflow_run.head_sha }}
-      BASE: d9630da9c02eb81d066e7efe59f720e9698feb40
+      BASE: e085e0f5f1dc61a0c5b1e5ed907dd921a8680bb5
       KEY_READY: ${{ secrets.FERRUM_APK_SIGNING != '' }}
       CERT_READY: ${{ vars.FERRUM_SIGNING_CERT_SHA256 != '' }}
     steps:
@@ -39,18 +39,30 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           gh api "$root/commits/$SOURCE" | jq -e --arg src "$SOURCE" --arg base "$BASE" '
             .sha == $src and (.parents | map(.sha)) == [$base]
-            and .commit.message == "Queue v1.2.0 | Ascendancy (one-shot)"
+            and .commit.message == "Queue v1.2.0 | Ascendancy (verified CI selection)"
             and (.files | map([.filename, .status]) | sort) ==
-              [[".github/workflows/queue-ascendancy.yml", "added"], ["docs/releases/v1.2.0.md", "modified"]]
+              [[".github/workflows/ascendancy-release.yml", "modified"], [".github/workflows/queue-ascendancy.yml", "modified"]]
           ' >/dev/null
           test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$SOURCE"
-          query="head_sha=$SOURCE&branch=main&event=push&status=success"
+          # Filter the returned workflow records explicitly; the REST status filter can hide successful runs.
+          workflow=reproducible-android.yml
+          query="head_sha=$SOURCE&branch=main&event=push"
           for attempt in $(seq 1 80); do
-            count="$(gh api "$root/actions/workflows/reproducible-android.yml/runs?$query" --jq .total_count)"
-            if [[ "$count" =~ ^[1-9][0-9]*$ ]]; then
+            run="$(gh api "$root/actions/workflows/$workflow/runs?$query" |
+              jq -r --arg src "$SOURCE" --arg repo "$GITHUB_REPOSITORY" --arg path ".github/workflows/$workflow" '
+                first(.workflow_runs[] | select(.head_sha == $src and .head_branch == "main"
+                  and .event == "push" and .status == "completed" and .conclusion == "success"
+                  and .path == $path and .repository.full_name == $repo
+                  and .head_repository.full_name == $repo) | .id) // empty
+              ')"
+            if [[ "$run" =~ ^[0-9]+$ ]]; then
+              echo "Verified reproducibility run $run for $SOURCE"
               break
             fi
-            test "$attempt" -lt 80
+            if [[ "$attempt" = 80 ]]; then
+              echo "No successful reproducibility run for $SOURCE" >&2
+              exit 1
+            fi
             sleep 15
           done
           test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$SOURCE"

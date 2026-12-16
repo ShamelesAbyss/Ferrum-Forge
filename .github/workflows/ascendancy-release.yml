@@ -47,16 +47,22 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE"
           test "$(git ls-remote origin "refs/tags/$RELEASE_TAG")" = ""
-          checks="head_sha=$SOURCE&branch=main&event=push&status=success"
-          repro="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/reproducible-android.yml/runs?$checks" --jq '.workflow_runs[0].id // empty')"
-          [[ "$repro" =~ ^[0-9]+$ ]]
-          for attempt in $(seq 1 80); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?$checks" --jq '.total_count' | grep -Eq '^[1-9][0-9]*$'; then
-              break
-            fi
-            test "$attempt" != 80
-            sleep 15
-          done
+          root="repos/$GITHUB_REPOSITORY"
+          query="head_sha=$SOURCE&branch=main&event=push"
+          successful_run() {
+            local workflow="$1"
+            gh api "$root/actions/workflows/$workflow/runs?$query" |
+            jq -r --arg src "$SOURCE" --arg repo "$GITHUB_REPOSITORY" --arg path ".github/workflows/$workflow" '
+              first(.workflow_runs[] | select(.head_sha == $src and .head_branch == "main"
+                and .event == "push" and .status == "completed" and .conclusion == "success"
+                and .path == $path and .repository.full_name == $repo
+                and .head_repository.full_name == $repo) | .id) // empty
+            '
+          }
+          repro="$(successful_run reproducible-android.yml)"
+          android="$(successful_run android.yml)"
+          [[ "$repro" =~ ^[0-9]+$ && "$android" =~ ^[0-9]+$ ]]
+          echo "Verified reproducibility run $repro and Android CI run $android for $SOURCE"
           gh run download "$repro" -n apk-manifest-a --dir comparison
           jq -er '.apk | select(test("^[0-9a-f]{64}$"))' comparison/apk-manifest.json
           grep -Fxq '        versionCode = 4' app/build.gradle.kts
