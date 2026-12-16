@@ -622,6 +622,21 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun questionMarkDiagnosticContrastsPanicWithErrorPropagation() {
+        val title = "Propagating errors with ?"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open E0277 lab").performScrollTo().performClick()
+        composeRule.onNodeWithText("Keep u8 and use unwrap").performScrollTo().performClick()
+        composeRule.onNodeWithText("it panics on Err", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Return Result and wrap success in Ok").performScrollTo().performClick()
+        composeRule.onNodeWithText("Trace valid input: 9").performScrollTo().performClick()
+        composeRule.onNodeWithText("Caller receives Ok(9)", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Trace invalid input: ore").performScrollTo().performClick()
+        composeRule.onNodeWithText("Caller receives Err", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()

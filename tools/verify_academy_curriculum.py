@@ -222,6 +222,44 @@ def verify_iterator_trace(rustc: str, env: dict) -> None:
     print('Iterator Trace: exact displayed sample compiled and ordered output checked')
 
 
+def verify_question_mark_diagnostic(rustc: str, env: dict) -> None:
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/QuestionMarkDiagnostic.kt'
+    content = ui.read_text(encoding='utf-8')
+    with tempfile.TemporaryDirectory(prefix='academy-question-mark-') as tmp:
+        work = Path(tmp)
+        source = work / 'main.rs'
+        exe = work / ('diagnostic.exe' if os.name == 'nt' else 'diagnostic')
+        for name in ('brokenQuestionMark', 'repairedQuestionMark'):
+            program = re.search(rf'private val {name} = """(.*?)"""\.trimIndent\(\)', content, re.S)
+            if not program:
+                raise ValueError(f'Cannot find displayed question-mark specimen {name}')
+            caller = r"""
+fn main() {
+    for input in ["9", "ore"] {
+        match read_level(input) {
+            Ok(level) => println!("Ok({level})"),
+            Err(_) => println!("Err"),
+        }
+    }
+}
+"""
+            source.write_text(program[1] + (caller if name == 'repairedQuestionMark' else '\nfn main() {}\n'),
+                              encoding='utf-8')
+            command = [rustc, f'--edition={EDITION}', '--error-format=json', str(source), '-o', str(exe)]
+            if name == 'brokenQuestionMark':
+                result = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=20)
+                errors = [json.loads(line) for line in result.stderr.splitlines()]
+                if result.returncode == 0 or not any(
+                    (error.get('code') or {}).get('code') == 'E0277' for error in errors
+                ):
+                    raise ValueError(f'Broken question-mark example must produce E0277: {result.stderr}')
+            else:
+                invoke(command, work, env)
+                if invoke([str(exe)], work, env) != 'Ok(9)\nErr\n':
+                    raise ValueError('Question-mark repair returned an unexpected caller result')
+    print('Diagnostic Lab: E0277 and repaired success/error paths verified')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -248,6 +286,7 @@ def main():
             raise ValueError(f'Expected {name} {PINNED}')
     verify_ownership_observatory(rustc, env)
     verify_iterator_trace(rustc, env)
+    verify_question_mark_diagnostic(rustc, env)
     failures = []
     for i, row in enumerate(lessons):
         try:

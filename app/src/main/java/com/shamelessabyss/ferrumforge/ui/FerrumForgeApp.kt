@@ -610,6 +610,7 @@ private fun LessonDetail(
             "ownership-intro" -> OwnershipObservatory()
             "map-filter" -> IteratorTrace()
             "option" -> OptionRepairCard()
+            "question-mark" -> QuestionMarkDiagnostic()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
