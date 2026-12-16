@@ -34,29 +34,37 @@ object LocalProjectStore {
     private val protectedNewProjectPaths = setOf("Cargo.toml", "src/main.rs", "README.md")
     private val importLock = Any()
 
-    suspend fun createProject(context: Context, requestedName: String): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun createProject(
+        context: Context, requestedName: String, initialSource: String? = null
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val root = projectsRoot(context)
             val safeName = sanitizeProjectName(requestedName)
             val project = File(root, safeName).canonicalFile
             require(project.path.startsWith(root.path + File.separator))
             require(!project.exists()) { "A project named $safeName already exists." }
+            val source = initialSource ?: "fn main() {\n    println!(\"Hello from $safeName!\");\n}\n"
+            require(source.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_PROJECT_FILE_BYTES) {
+                "Project source exceeds the 256 KiB edit limit."
+            }
             check(project.mkdirs()) { "Could not create the project directory." }
             File(project, "src").mkdirs()
             File(project, "Cargo.toml").writeText(
                 "[package]\nname = \"${safeName.replace('-', '_')}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n",
                 Charsets.UTF_8
             )
-            File(project, "src/main.rs").writeText(
-                "fn main() {\n    println!(\"Hello from $safeName!\");\n}\n",
-                Charsets.UTF_8
-            )
+            File(project, "src/main.rs").writeText(source, Charsets.UTF_8)
             File(project, "README.md").writeText("# $safeName\n\nA Rust project created in Ferrum Forge.\n", Charsets.UTF_8)
             ForgeDatabase.get(context).projectMetadataDao().upsert(
                 ProjectMetadataEntity(project.absolutePath, safeName, project.lastModified())
             )
             project
         }
+    }
+
+    internal suspend fun createLessonCopy(context: Context, lesson: RustLesson): Result<File> {
+        val name = "lesson-${lesson.id.take(25)}-${UUID.randomUUID().toString().take(8)}"
+        return createProject(context, name, initialSource = lesson.example)
     }
 
     suspend fun listProjects(context: Context): List<LocalProject> = withContext(Dispatchers.IO) {
