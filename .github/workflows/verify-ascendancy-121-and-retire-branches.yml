@@ -1,0 +1,138 @@
+name: Verify published Ascendancy v1.2.1 and retire integrated branches
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-ascendancy-121-and-retire-branches.yml']
+permissions: {}
+concurrency:
+  group: ferrum-ascendancy-121-cleanup
+  cancel-in-progress: false
+env:
+  SOURCE: 373c6a58a5265128861c90bc5a00cff336261457
+  RELEASE_TAG: v1.2.1
+  APK_NAME: Ferrum-Forge-v1.2.1-Ascendancy.apk
+jobs:
+  verified-branch-cleanup:
+    if: github.repository == 'ShamelesAbyss/Ferrum-Forge' && github.event.head_commit.message == 'Verify published Ascendancy v1.2.1 and retire integrated branches'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 0
+      - name: Retire only branches proven incorporated into the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          test "$GITHUB_REPOSITORY" = ShamelesAbyss/Ferrum-Forge
+          test "$RELEASE_TAG" = v1.2.1
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          case "$(git remote get-url origin)" in
+            https://github.com/ShamelesAbyss/Ferrum-Forge|https://github.com/ShamelesAbyss/Ferrum-Forge.git) ;;
+            *) echo "Unexpected origin; refusing all deletions." >&2; exit 1 ;;
+          esac
+          root="repos/$GITHUB_REPOSITORY"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$root/commits/$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" --arg source "$SOURCE" '
+            .sha == $sha and (.parents | map(.sha)) == [$source]
+            and .commit.message == "Verify published Ascendancy v1.2.1 and retire integrated branches"
+            and (.files | map([.filename,.status])) == [[".github/workflows/verify-ascendancy-121-and-retire-branches.yml","added"]]
+          ' >/dev/null
+          gh api "$root/actions/runs/49730478330" | jq -e --arg source "$SOURCE" '
+            .head_sha == $source and .head_branch == "main" and .event == "workflow_dispatch"
+          ' >/dev/null
+          gh api "$root/actions/runs/49730478330/attempts/1/jobs?per_page=50" | jq -e '
+            ([.jobs[] | select(.conclusion == "success") | .name] | sort) == ["build","publish","sign","verify"]
+          ' >/dev/null
+          gh api "$root/releases/latest" > cleanup-release.json
+          jq -e --arg apk "$APK_NAME" '([.assets[].name] | sort) == ([$apk,"SHA256SUMS.txt"] | sort)' cleanup-release.json
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          for name in "$APK_NAME" SHA256SUMS.txt; do
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/$name" -o "$name"
+          done
+          printf '%s  %s\n' '02961e357b8b04949134e2b1a10486107a53e619a2399c3e96132bcad14bbccb' "$APK_NAME" | cmp - SHA256SUMS.txt
+          sha256sum --strict --check SHA256SUMS.txt
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false and .prerelease == false' cleanup-release.json
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG^{}" | cut -f1)" = "$SOURCE"
+          printf '### Verified branch cleanup\n\n%s at %s\n\n' "$RELEASE_TAG" "$SOURCE" >> "$GITHUB_STEP_SUMMARY"
+          printf '| Ref | Expected tip | Result |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          record() {
+            printf '%s %s: %s\n' "$ref" "$expected" "$1"
+            printf '| %s | %s | %s |\n' "$ref" "$expected" "$1" >> "$GITHUB_STEP_SUMMARY"
+          }
+          errors=0
+          while read -r expected ref; do
+            [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
+            git check-ref-format "$ref"
+            [[ "$ref" = refs/heads/* && "$ref" != refs/heads/main ]]
+            if ! git merge-base --is-ancestor "$expected" "$SOURCE"; then
+              record "Retained: expected tip is not an ancestor"
+              errors=1
+              continue
+            fi
+            if current=$(git ls-remote --exit-code origin "$ref"); then
+              if [[ "$current" != "$expected"$'\t'"$ref" ]]; then
+                record "Retained: ref changed since review"
+                errors=1
+                continue
+              fi
+            else
+              lookup=$?
+              if [[ "$lookup" -eq 2 ]]; then
+                record "Already absent"
+              else
+                record "Retained: remote lookup failed"
+                errors=1
+              fi
+              continue
+            fi
+            if ! git push --porcelain --force-with-lease="$ref:$expected" origin ":$ref"; then
+              record "Retained: deletion refused or lease changed"
+              errors=1
+              continue
+            fi
+            if git ls-remote --exit-code origin "$ref" >/dev/null; then
+              record "Ref still exists after push"
+              errors=1
+            else
+              lookup=$?
+              if [[ "$lookup" -eq 2 ]]; then
+                record "Deleted and verified absent"
+              else
+                record "Deletion could not be independently verified"
+                errors=1
+              fi
+            fi
+          done <<'FERRUM_CLEANUP_ALLOWLIST'
+            f03295df7381531c6ff93aa7d80b285efe40615c refs/heads/ascendancy/learning-foundations
+            30c89aa6415a60a4a320d2b29f748db2c247011c refs/heads/dependabot/gradle/androidx.datastore-datastore-preferences-1.3.0
+            7795d25438f002aeffa9cb96acf801c3803d39a0 refs/heads/feature/catalog-saf-archive
+            ededff159444b4e0897cd5753cf67e13f2fe4541 refs/heads/feature/room-project-progress
+            19915cca5761a40b1bf3c6dfec4620e88f41ca1a refs/heads/feature/rust-backend-prototype
+            042bcff1cf4e187a73a161b4b462463e3db65894 refs/heads/hotfix/preserve-academy-draft
+            4d7a5a02ff3a24c504c73e1bea6af74d92217aa4 refs/heads/next/academy-evidence
+            f2a5767377fb847f056f3893fc9985ad0bdf62be refs/heads/next/boundary-tests-workshop
+            faf6ba81b1451e788302757b335dac9778914caa refs/heads/next/code-review-regression
+            d9fca5cf07a2ebbd341cd3b1304603a5979229f8 refs/heads/next/log-inspector-path
+            810865e948233e60b710c517b957426654703e4e refs/heads/next/option-repair
+            90f056f0959f9db5e2d8161dc20989799b9bcb30 refs/heads/next/question-mark-diagnostic
+            8d4538e56fbf7d9de449c206be88a3b063bbf3d2 refs/heads/next/safe-academy-handoff
+            247843ffb976d4b141094baa4c063b1d95889f4c refs/heads/open-horizon/ferrum-catalog
+            e0de42fe2926dfdf829ed483d98d38d325f62fea refs/heads/open-horizon/reproducibility
+            0234ddc8caf8d1c8c28c094967ff94cb82d2577e refs/heads/open-horizon/source-layout
+            28d440870d45b3832987de449e2c95b5120ee21b refs/heads/operation-final-forge/ignition
+            615d032b080481d0e136331c056a69accb9868fb refs/heads/quicksilver/performance
+            4bc28a97f9eb95518da7a620af693663b02bed84 refs/heads/tempered-steel/academy-review
+            5c6594f03d2f4f46673001558c8c6e99333ed763 refs/heads/tempered-steel/academy-workspace
+            4bc28a97f9eb95518da7a620af693663b02bed84 refs/heads/tempered-steel/verified
+            9b3a8805084b1def4e80771f66f653e94fe4d561 refs/heads/release/ascendancy-1.2.1
+          FERRUM_CLEANUP_ALLOWLIST
+          exit "$errors"
