@@ -609,6 +609,7 @@ private fun LessonDetail(
         when (lesson.id) {
             "ownership-intro" -> OwnershipObservatory()
             "map-filter" -> IteratorTrace()
+            "option" -> OptionRepairCard()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)

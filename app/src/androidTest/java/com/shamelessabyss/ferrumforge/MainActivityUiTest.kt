@@ -603,6 +603,25 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun optionRepairKeepsLearnerCodeWithoutClaimingCompilation() {
+        val title = "Option for optional values"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open Option repair").performScrollTo().performClick()
+        val field = composeRule.onNodeWithText("Repair the Rust function body")
+        field.performScrollTo().performTextReplacement("readings.get(index).copied()")
+        composeRule.onNodeWithText("Show repair hint").performScrollTo().performClick()
+        composeRule.onNodeWithText("Look up slice get", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        field.performScrollTo()
+        assertEquals("readings.get(index).copied()", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithText("Ferrum does not compile or grade this draft.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export repair and tests").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()
