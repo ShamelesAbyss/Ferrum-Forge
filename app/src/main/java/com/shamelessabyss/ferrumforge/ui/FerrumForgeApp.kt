@@ -199,6 +199,8 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var activeProjectFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var activeProjectFile by rememberSaveable { mutableStateOf("main.rs") }
     var projectFileSwitching by remember { mutableStateOf(false) }
+    var openingLessonCopy by remember { mutableStateOf(false) }
+    var lessonCopyStatus by rememberSaveable { mutableStateOf("") }
     val academyEvidence by ProgressStore.academyEvidence(context).collectAsState(initial = null)
     val savedQuizVariants by ProgressStore.quizVariants(context).collectAsState(initial = null)
     val selectedRoute = ForgeRoute.valueOf(route)
@@ -281,6 +283,42 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
             }
         }
     }
+    fun openLessonCopy(lesson: RustLesson) {
+        if (openingLessonCopy || projectFileSwitching || !draftLoaded) return
+        openingLessonCopy = true
+        lessonCopyStatus = ""
+        scope.launch {
+            try {
+                LocalProjectStore.createLessonCopy(context, lesson).fold(
+                    { copy ->
+                        // Do not interrupt a learner who navigated elsewhere while the copy was written.
+                        if (route == ForgeRoute.ACADEMY.name && lessonId == lesson.id) {
+                            openProjectTarget(copy.absolutePath, "src/main.rs", lesson.example)
+                        }
+                    },
+                    { lessonCopyStatus = "Could not create a lesson copy. Your existing source was left alone." }
+                )
+            } finally {
+                openingLessonCopy = false
+            }
+        }
+    }
+
+    fun openStandaloneDraft() {
+        if (projectFileSwitching || !draftLoaded || activeProjectFolder == null) return
+        val from = activeProjectFolder
+        scope.launch {
+            runCatching { LocalProjectStore.readDraft(context) }.fold(
+                { source ->
+                    if (route == ForgeRoute.FORGE.name && activeProjectFolder == from) {
+                        openProjectTarget(null, "main.rs", source)
+                    }
+                },
+                { saveMessage = "Could not reopen the standalone draft. The project is still open." }
+            )
+        }
+    }
+
     fun openProjectFile(path: String) {
         val folder = activeProjectFolder ?: return
         if (projectFileSwitching) return
@@ -392,7 +430,9 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                             onSelectLesson = { lessonId = it.id },
                             onBack = { lessonId = null },
                             onComplete = { id -> scope.launch { ProgressStore.markLessonComplete(context, id) } },
-                            onOpenInForge = { source -> openProjectTarget(null, "main.rs", source) }
+                            canOpenInForge = draftLoaded && !projectFileSwitching && !openingLessonCopy,
+                            lessonCopyStatus = lessonCopyStatus,
+                            onOpenInForge = ::openLessonCopy
                         )
                         ForgeRoute.FORGE -> ForgePage(
                             context = context,
@@ -407,7 +447,8 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                             isDraftReady = draftLoaded,
                             lesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
                             onEditorChange = { editorText = it },
-                            onOpenProjectFile = ::openProjectFile
+                            onOpenProjectFile = ::openProjectFile,
+                            onOpenStandaloneDraft = ::openStandaloneDraft
                         )
                         ForgeRoute.PROJECTS -> ProjectsPage(
                             context = context,
@@ -455,7 +496,9 @@ private fun AcademyPage(
     onSelectLesson: (RustLesson) -> Unit,
     onBack: () -> Unit,
     onComplete: (String) -> Unit,
-    onOpenInForge: (String) -> Unit
+    canOpenInForge: Boolean,
+    lessonCopyStatus: String,
+    onOpenInForge: (RustLesson) -> Unit
 ) {
     val lessonStateHolder = rememberSaveableStateHolder()
     var query by rememberSaveable { mutableStateOf("") }
@@ -477,7 +520,7 @@ private fun AcademyPage(
         lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
             LessonDetail(
                 selectedLesson, progress.isComplete(selectedLesson.id), progress.needsReview(selectedLesson.id),
-                onBack, onComplete, onOpenInForge,
+                onBack, onComplete, canOpenInForge, lessonCopyStatus, onOpenInForge,
                 hasConceptualCheck = progress.hasConceptualCheck(selectedLesson.id),
                 initialVariant = preferredQuizVariant(selectedLesson.id, savedQuizVariants),
                 onQuizChecked = onQuizChecked
@@ -586,7 +629,9 @@ private fun LessonDetail(
     needsReview: Boolean,
     onBack: () -> Unit,
     onComplete: (String) -> Unit,
-    onOpenInForge: (String) -> Unit,
+    canOpenInForge: Boolean,
+    lessonCopyStatus: String,
+    onOpenInForge: (RustLesson) -> Unit,
     hasConceptualCheck: Boolean,
     initialVariant: String,
     onQuizChecked: (RustLesson, Int, String) -> Unit
@@ -630,7 +675,15 @@ private fun LessonDetail(
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(lesson.exercise, style = MaterialTheme.typography.bodyLarge)
             Text("Hint: ${lesson.hint}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { onOpenInForge(lesson.example) }, modifier = Modifier.fillMaxWidth()) { Text("Open example in Forge") }
+            Text("Opens an editable copy in Projects without replacing your draft. Some examples are teaching fragments.")
+            OutlinedButton(
+                onClick = { onOpenInForge(lesson) },
+                enabled = canOpenInForge,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Open example in Forge") }
+            if (lessonCopyStatus.isNotBlank()) {
+                Text(lessonCopyStatus, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
         }
         ForgeCard {
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
@@ -733,7 +786,8 @@ private fun ForgePage(
     isDraftReady: Boolean,
     lesson: RustLesson?,
     onEditorChange: (String) -> Unit,
-    onOpenProjectFile: (String) -> Unit
+    onOpenProjectFile: (String) -> Unit,
+    onOpenStandaloneDraft: () -> Unit
 ) {
     val fileTabsSaver = remember {
         listSaver<List<String>, String>(save = { it }, restore = { it })
@@ -942,6 +996,11 @@ private fun ForgePage(
                 Text(saveMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("Rust", color = MaterialTheme.colorScheme.secondary, fontFamily = FontFamily.Monospace)
+        }
+        if (projectFolder != null) {
+            TextButton(onClick = onOpenStandaloneDraft, enabled = isDraftReady && !isFileSwitching) {
+                Text("Open standalone draft")
+            }
         }
         // Keep controls out of the document header so filename, save status and
         // the font-size indicator do not squeeze each other on a cover display.
