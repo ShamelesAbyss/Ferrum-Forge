@@ -655,6 +655,25 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun academySeparatesConceptualEvidenceFromCodingTests() {
+        val list = composeRule.onNodeWithTag("academy-lesson-list")
+        list.performScrollToNode(hasText("Conceptual checks recorded:", substring = true))
+        composeRule.onNodeWithText("Conceptual checks recorded:", substring = true).assertIsDisplayed()
+        list.performScrollToNode(hasText("Coding tests: not tracked here.", substring = true))
+        composeRule.onNodeWithText("Coding tests: not tracked here.", substring = true).assertIsDisplayed()
+        val title = "Parsing commands with slice patterns"
+        list.performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("add 14", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        val label = "Conceptual check recorded for this lesson."
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()

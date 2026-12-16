@@ -14,15 +14,14 @@ object ProgressStore {
     private val reviewLessonsKey = stringSetPreferencesKey("academy_review_lessons")
     private val reviewRhythmKey = stringSetPreferencesKey("academy_review_rhythm_v1")
 
-    fun completedLessons(context: Context): Flow<Set<String>> =
-        context.ferrumDataStore.data.map { preferences -> preferences[completedLessonsKey] ?: emptySet() }
-
-    fun reviewLessons(context: Context): Flow<Set<String>> =
+    internal fun academyEvidence(context: Context): Flow<AcademyEvidence> =
         context.ferrumDataStore.data.map { preferences ->
-            val now = System.currentTimeMillis()
-            preferences[reviewLessonsKey].orEmpty() +
-                ReviewRhythm.unpackAll(preferences[reviewRhythmKey].orEmpty())
-                    .filterValues { it.isDue(now) }.keys
+            AcademyEvidence.read(
+                completed = preferences[completedLessonsKey].orEmpty(),
+                legacyDue = preferences[reviewLessonsKey].orEmpty(),
+                rhythmRecords = preferences[reviewRhythmKey].orEmpty(),
+                now = System.currentTimeMillis()
+            )
         }
 
     private val quizVariantsKey = stringSetPreferencesKey("academy_quiz_variants_v1")
