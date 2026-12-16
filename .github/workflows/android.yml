@@ -35,6 +35,13 @@ jobs:
           rustup component add clippy rustfmt --toolchain 1.97.1
           echo "FERRUM_RUSTC_PATH=$(rustup which rustc --toolchain 1.97.1)" >> "$GITHUB_ENV"
 
+      - name: Verify Academy curriculum examples and practice contract
+        run: |
+          python3 tools/verify_academy_curriculum.py
+          python3 tools/verify_checked_shape_exercise.py
+          python3 tools/verify_memory_budget_exercise.py
+          python3 tools/generate_checked_shape_bundle.py --check
+
       - name: Verify compiler backend formatting, tests, and strict lint
         run: |
           cargo +1.97.1 fmt --manifest-path compiler-backend/Cargo.toml --all -- --check

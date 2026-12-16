@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shamelessabyss.ferrumforge.R
+import com.shamelessabyss.ferrumforge.data.BellatrixWalkthrough
 import com.shamelessabyss.ferrumforge.data.CompilerBackendSettingsStore
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.SelfHostedCompilerSettings
@@ -406,6 +407,30 @@ private fun CompilerDiagnosticCard(
             modifier = Modifier.semantics { stateDescription = expansion }
         ) {
             Text(stringResource(if (expanded) R.string.compiler_guidance_hide else R.string.compiler_guidance_show))
+        }
+        val walkthrough = BellatrixWalkthrough.forDiagnosticCode(diagnostic.code)
+        if (walkthrough != null) {
+            var visibleHint by remember(diagnostic) { mutableStateOf<Int?>(null) }
+            TextButton(onClick = { visibleHint = 0 }) {
+                Text(stringResource(R.string.compiler_guided_walkthrough_open))
+            }
+            visibleHint?.let { step ->
+                AlertDialog(
+                    onDismissRequest = { visibleHint = null },
+                    title = { Text(walkthrough.title) },
+                    text = {
+                        Column(
+                            Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BellatrixWalkthroughSteps(walkthrough, step) { visibleHint = it }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { visibleHint = null }) { Text(stringResource(android.R.string.ok)) }
+                    }
+                )
+            }
         }
         if (expanded) {
             val guidance = remember(diagnostic) {

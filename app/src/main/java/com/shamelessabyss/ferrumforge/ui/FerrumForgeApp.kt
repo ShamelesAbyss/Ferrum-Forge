@@ -7,7 +7,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +96,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -117,6 +117,10 @@ import com.shamelessabyss.ferrumforge.data.sourceFitsEditor
 import com.shamelessabyss.ferrumforge.data.AcademyProgress
 import com.shamelessabyss.ferrumforge.data.AcademyStarter
 import com.shamelessabyss.ferrumforge.data.lessonCanBeCompleted
+import com.shamelessabyss.ferrumforge.data.quizChoiceOrder
+import com.shamelessabyss.ferrumforge.data.nextQuizVariant
+import com.shamelessabyss.ferrumforge.data.preferredQuizVariant
+import com.shamelessabyss.ferrumforge.data.quizVariant
 import com.shamelessabyss.ferrumforge.data.ChallengeProgressStore
 import com.shamelessabyss.ferrumforge.data.LessonCatalog
 import com.shamelessabyss.ferrumforge.data.LocalProject
@@ -126,6 +130,7 @@ import com.shamelessabyss.ferrumforge.data.ProjectChallenge
 import com.shamelessabyss.ferrumforge.data.ProjectChallengeCatalog
 import com.shamelessabyss.ferrumforge.data.ProgressStore
 import com.shamelessabyss.ferrumforge.data.ProjectFileListing
+import com.shamelessabyss.ferrumforge.data.BellatrixWalkthrough
 import com.shamelessabyss.ferrumforge.data.RustCoach
 import com.shamelessabyss.ferrumforge.data.RustLesson
 import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
@@ -195,6 +200,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
     var projectFileSwitching by remember { mutableStateOf(false) }
     val completed by ProgressStore.completedLessons(context).collectAsState(initial = emptySet())
     val reviewLessons by ProgressStore.reviewLessons(context).collectAsState(initial = emptySet())
+    val savedQuizVariants by ProgressStore.quizVariants(context).collectAsState(initial = null)
     val selectedRoute = ForgeRoute.valueOf(route)
     val scope = rememberCoroutineScope()
     var saveMessage by rememberSaveable { mutableStateOf("Loading saved draft…") }
@@ -379,8 +385,9 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         ForgeRoute.ACADEMY -> AcademyPage(
                             completedIds = completed,
                             reviewIds = reviewLessons,
-                            onQuizChecked = { lesson, chosen ->
-                                scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen) }
+                            savedQuizVariants = savedQuizVariants,
+                            onQuizChecked = { lesson, chosen, variantId ->
+                                scope.launch { ProgressStore.recordQuizCheck(context, lesson, chosen, variantId) }
                             },
                             selectedLesson = LessonCatalog.lessons.firstOrNull { it.id == lessonId },
                             onSelectLesson = { lessonId = it.id },
@@ -444,7 +451,8 @@ private fun RouteGlyph(mark: String, selected: Boolean) {
 private fun AcademyPage(
     completedIds: Set<String>,
     reviewIds: Set<String>,
-    onQuizChecked: (RustLesson, Int) -> Unit,
+    savedQuizVariants: Set<String>?,
+    onQuizChecked: (RustLesson, Int, String) -> Unit,
     selectedLesson: RustLesson?,
     onSelectLesson: (RustLesson) -> Unit,
     onBack: () -> Unit,
@@ -458,10 +466,16 @@ private fun AcademyPage(
     val progress = remember(completedIds, reviewIds) { AcademyProgress(LessonCatalog.lessons, completedIds, reviewIds) }
     val focus = LocalFocusManager.current
     if (selectedLesson != null) {
+        if (savedQuizVariants == null) {
+            Text("Loading saved practice…")
+            return
+        }
         lessonStateHolder.SaveableStateProvider(selectedLesson.id) {
             LessonDetail(
                 selectedLesson, progress.isComplete(selectedLesson.id), progress.needsReview(selectedLesson.id),
-                onBack, onComplete, onOpenInForge, onQuizChecked = { onQuizChecked(selectedLesson, it) }
+                onBack, onComplete, onOpenInForge,
+                initialVariant = preferredQuizVariant(selectedLesson.id, savedQuizVariants),
+                onQuizChecked = onQuizChecked
             )
         }
         return
@@ -489,6 +503,8 @@ private fun AcademyPage(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text("About ${progress.remainingMinutes} minutes of lessons left",
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("Completion records lesson work and a conceptual check, not verified coding skill.",
                         style = MaterialTheme.typography.bodySmall)
                     if (query.isBlank() && !reviewOnly) progress.nextLesson?.let { next ->
                         OutlinedButton(onClick = { onSelectLesson(next) }, modifier = Modifier.fillMaxWidth()) {
@@ -560,11 +576,17 @@ private fun LessonDetail(
     onBack: () -> Unit,
     onComplete: (String) -> Unit,
     onOpenInForge: (String) -> Unit,
-    onQuizChecked: (Int) -> Unit
+    initialVariant: String,
+    onQuizChecked: (RustLesson, Int, String) -> Unit
 ) {
+    var variantId by rememberSaveable(lesson.id) { mutableStateOf(initialVariant) }
+    val variant = quizVariant(lesson.id, variantId)
+    val quiz = remember(lesson, variant) { variant?.forLesson(lesson) ?: lesson }
     var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
     var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
-    var owner by rememberSaveable(lesson.id) { mutableStateOf("first") }
+    var choiceOrder by rememberSaveable(lesson.id, lesson.quizQuestion) {
+        mutableStateOf(quizChoiceOrder(quiz.quizOptions.size))
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -584,8 +606,9 @@ private fun LessonDetail(
             Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium)
             Text("The example is instructional and is not run automatically. Open it in Forge to use the optional self-hosted compile/run panel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (lesson.id == "ownership-intro") {
-            OwnershipDemo(owner = owner, onMove = { owner = if (owner == "first") "second" else "first" })
+        when (lesson.id) {
+            "ownership-intro" -> OwnershipObservatory()
+            "map-filter" -> IteratorTrace()
         }
         ForgeCard {
             Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -595,13 +618,15 @@ private fun LessonDetail(
         }
         ForgeCard {
             Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-            Text(lesson.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(quiz.quizQuestion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            variant?.let { CodeBlock(it.code) }
             Column(Modifier.selectableGroup()) {
-                lesson.quizOptions.forEachIndexed { index, option ->
+                choiceOrder.forEach { index ->
+                    val option = quiz.quizOptions[index]
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (chosen == index) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .selectable(selected = chosen == index, role = Role.RadioButton) {
+                            .selectable(selected = chosen == index, enabled = !checked, role = Role.RadioButton) {
                                 chosen = index
                                 checked = false
                             }
@@ -615,59 +640,42 @@ private fun LessonDetail(
             }
             if (checked) {
                 Text(
-                    if (chosen == lesson.correctOption) "Correct. The explanation above is the key idea." else "Not quite. Revisit the explanation and try again.",
-                    color = if (chosen == lesson.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                    variant?.feedback?.getOrNull(chosen)?.let {
+                        (if (chosen == quiz.correctOption) "Correct. " else "Not quite. ") + it
+                    } ?: if (chosen == quiz.correctOption) "Correct. The explanation above is the key idea."
+                    else "Not quite. Revisit the explanation and try again.",
+                    color = if (chosen == quiz.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
             if (needsReview) {
-                Text("In your review queue. Check the correct answer to clear it.",
+                Text("This concept is due for review. A correct check schedules the next review.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             Button(
                 onClick = {
-                    onQuizChecked(chosen)
+                    onQuizChecked(quiz, chosen, variantId)
                     checked = true
                 },
-                enabled = chosen >= 0,
+                enabled = chosen in quiz.quizOptions.indices && !checked,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Check answer") }
+            if (checked) {
+                TextButton(onClick = {
+                    variantId = nextQuizVariant(lesson.id, variantId)
+                    val nextSize = quizVariant(lesson.id, variantId)?.answers?.size ?: lesson.quizOptions.size
+                    choiceOrder = quizChoiceOrder(nextSize)
+                    chosen = -1
+                    checked = false
+                }) { Text("Start a new attempt") }
+            }
         }
         Button(
             onClick = { onComplete(lesson.id) },
-            enabled = lessonCanBeCompleted(isComplete, checked, chosen, lesson.correctOption),
+            enabled = lessonCanBeCompleted(isComplete, checked, chosen, quiz.correctOption),
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isComplete) "Lesson complete" else "Complete lesson") }
         Spacer(Modifier.height(18.dp))
-    }
-}
-
-@Composable
-private fun OwnershipDemo(owner: String, onMove: () -> Unit) {
-    ForgeCard {
-        Text("SIMPLIFIED OWNERSHIP MODEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-        Text("A teaching diagram, not a live view of runtime memory.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OwnerCell("first", owns = owner == "first", modifier = Modifier.weight(1f))
-            Text("→", color = MaterialTheme.colorScheme.secondary, fontSize = 22.sp)
-            OwnerCell("second", owns = owner == "second", modifier = Modifier.weight(1f))
-        }
-        Text("String ownership currently belongs to $owner.", style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = onMove, modifier = Modifier.fillMaxWidth()) { Text(if (owner == "first") "Move value to second" else "Reset to first") }
-    }
-}
-
-@Composable
-private fun OwnerCell(label: String, owns: Boolean, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (owns) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, if (owns) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(label, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-        Text(if (owns) "owns String" else "moved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -732,6 +740,7 @@ private fun ForgePage(
         selectionStart = editorValue.selection.start
         selectionEnd = editorValue.selection.end
     }
+    var editorFocusMode by rememberSaveable { mutableStateOf(false) }
     var searchVisible by rememberSaveable(projectFolder) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(projectFolder) { mutableStateOf("") }
     var replacementText by rememberSaveable(projectFolder) { mutableStateOf("") }
@@ -881,10 +890,20 @@ private fun ForgePage(
     }
     val editorContent: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (editorFocusMode) 10.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (editorFocusMode) 6.dp else 14.dp)
         ) {
-        HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        TextButton(
+            onClick = { editorFocusMode = !editorFocusMode },
+            modifier = Modifier.fillMaxWidth().semantics {
+                stateDescription = if (editorFocusMode) "Focus mode on" else "Focus mode off"
+            }
+        ) {
+            Text(if (editorFocusMode) "Exit editor focus" else "Focus editor")
+        }
+        if (!editorFocusMode) {
+            HeroCard("THE FORGE", "A quiet place to shape code.", "This starter editor saves your Rust draft on-device.", MaterialTheme.colorScheme.primary)
+        }
         ProjectFileTabs(
             projectFolder = projectFolder,
             availableFiles = projectFiles.paths,
@@ -1017,7 +1036,11 @@ private fun ForgePage(
                                     return@onPreviewKeyEvent true
                                 }
                                 if (event.key == Key.Escape && !event.isCtrlPressed) {
-                                    if (completionVisible) completionVisible = false else focusManager.clearFocus()
+                                    when {
+                                        completionVisible -> completionVisible = false
+                                        editorFocusMode -> editorFocusMode = false
+                                        else -> focusManager.clearFocus()
+                                    }
                                     return@onPreviewKeyEvent true
                                 }
                                 if (!event.isCtrlPressed) return@onPreviewKeyEvent false
@@ -1051,7 +1074,9 @@ private fun ForgePage(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { undoEditorChange() }, enabled = editorSession.canUndo && isDraftReady && !isFileSwitching) { Text("Undo") }
                     TextButton(onClick = { redoEditorChange() }, enabled = editorSession.canRedo && isDraftReady && !isFileSwitching) { Text("Redo") }
-                    Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!editorFocusMode) {
+                        Text("Tab indent · Shift+Tab outdent · Esc leave editor · Ctrl+Space suggestions", modifier = Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (shortcutSaveStatus.isNotEmpty()) {
                     Text(shortcutSaveStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
@@ -1080,10 +1105,12 @@ private fun ForgePage(
                 Text("Colors are lexical hints only. Real rustc diagnostics appear in the self-hosted compile panel after you approve a run.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        ForgeCard {
-            Text("Compilation boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Rust compilation is optional and self-hosted. Open the terminal panel to configure your own HTTPS compiler and compile/run a single dependency-free file. Nothing is sent until you approve each run.", style = MaterialTheme.typography.bodyMedium)
-                    Text("The returned WASI program runs locally in the bounded WAMR runtime. Only the selected file is compiled; Cargo dependencies and module-aware multi-file builds are not supported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        if (!editorFocusMode) {
+            ForgeCard {
+                Text("Compilation boundary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Rust compilation is optional and self-hosted. Open the terminal panel to configure your own HTTPS compiler and compile/run a single dependency-free file. Nothing is sent until you approve each run.", style = MaterialTheme.typography.bodyMedium)
+                Text("The returned WASI program runs locally in the bounded WAMR runtime. Only the selected file is compiled; Cargo dependencies and module-aware multi-file builds are not supported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            }
         }
     }
     }
@@ -1273,7 +1300,7 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } }
         )
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { HeroCard("PROJECT WORKSHOP", "Real project files.\nKept on your device.", "Create a conventional Cargo layout that you can later export or open in a desktop Rust toolchain.", MaterialTheme.colorScheme.secondary) }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1333,6 +1360,8 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                 "${completedChallenges.size} marked complete · self-reported · no code execution"
             )
         }
+        item(key = "practice:checked-shape") { CheckedShapePracticeCard() }
+        item(key = "practice:memory-budget") { MemoryBudgetPracticeCard() }
         items(ProjectChallengeCatalog.challenges, key = { "challenge:${it.id}" }) { challenge ->
             ProjectChallengeCard(
                 challenge = challenge,
@@ -1709,6 +1738,8 @@ private fun LibraryPage(context: Context) {
 private fun BellatrixPage() {
     var question by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("I am Bellatrix's offline guide. Ask about ownership, borrowing, mutability, functions, Option, Result, or a supported diagnostic code.") }
+    var walkthroughCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var visibleHint by rememberSaveable { mutableIntStateOf(-1) }
     val focus = LocalFocusManager.current
     var answered by remember { mutableIntStateOf(0) }
     val lift = remember { Animatable(0f) }
@@ -1743,7 +1774,11 @@ private fun BellatrixPage() {
             )
             Button(
                 onClick = {
-                    answer = RustCoach.explain(question)
+                    val walkthrough = BellatrixWalkthrough.forInput(question)
+                    walkthroughCode = walkthrough?.code
+                    visibleHint = -1
+                    answer = walkthrough?.let { "Found ${it.code}. Try the guided walkthrough below." }
+                        ?: RustCoach.explain(question)
                     answered++
                     focus.clearFocus()
                 },
@@ -1755,12 +1790,39 @@ private fun BellatrixPage() {
             Text("BELLATRIX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             Text(answer, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
+        val walkthrough = walkthroughCode?.let(BellatrixWalkthrough::forInput)
+        if (walkthrough != null) {
+            ForgeCard {
+                Text(walkthrough.title, style = MaterialTheme.typography.titleMedium)
+                BellatrixWalkthroughSteps(walkthrough, visibleHint) { visibleHint = it }
+            }
+        }
         Text("Supported patterns are deliberately limited; unknown questions receive a scope disclosure instead of a guessed answer.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ForgeCard {
             Text(MemorialDedication.HEADING.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
             Text(MemorialDedication.NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(MemorialDedication.DATES, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("“${MemorialDedication.QUOTE}”", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
+        }
+    }
+}
+
+@Composable
+internal fun BellatrixWalkthroughSteps(
+    walkthrough: BellatrixWalkthrough.Guide,
+    visibleHint: Int,
+    onReveal: (Int) -> Unit
+) {
+    Text("A curated Rust example, not an analysis of your program.")
+    walkthrough.steps.take(visibleHint + 1).forEach { step ->
+        Text(step.title, style = MaterialTheme.typography.titleSmall)
+        Text(step.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        step.code?.let { CodeBlock(it) }
+    }
+    if (visibleHint < walkthrough.steps.lastIndex) {
+        val next = visibleHint + 1
+        OutlinedButton(onClick = { onReveal(next) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (next == walkthrough.steps.lastIndex) "Reveal example solution" else walkthrough.steps[next].title)
         }
     }
 }

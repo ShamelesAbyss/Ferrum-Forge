@@ -56,6 +56,20 @@ class MainActivityUiTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun bellatrixWaitsForExplicitSolutionReveal() {
+        composeRule.onNodeWithText("Bellatrix").performClick()
+        composeRule.onNodeWithText("A Rust question or diagnostic").performTextInput("E0382")
+        composeRule.onNodeWithText("Explain offline").performClick()
+        composeRule.onNodeWithText("One possible solution").assertDoesNotExist()
+        listOf("Find the handoff", "Explain the move", "Try a related example").forEach {
+            composeRule.onNodeWithText(it).performScrollTo().performClick()
+        }
+        composeRule.onNodeWithText("One possible solution").assertDoesNotExist()
+        composeRule.onNodeWithText("Reveal example solution").performScrollTo().performClick()
+        composeRule.onNodeWithText("One possible solution").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun bellatrixExplainsKnownDiagnosticOfflineAndShowsDedication() {
         composeRule.onNodeWithText("Bellatrix").performClick()
         composeRule.onNodeWithText("OFFLINE COMPANION").assertIsDisplayed()
@@ -356,6 +370,37 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun checkedShapePredictsAndOffersRealTestsWithoutClaimingAppExecution() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Checked Shape walkthrough"))
+        composeRule.onNodeWithText("Open Checked Shape walkthrough").performClick()
+        projects.performScrollToNode(hasText("Predict ZeroDimension"))
+        composeRule.onNodeWithText("Predict ZeroDimension").performClick()
+        projects.performScrollToNode(hasText("earlier overflow", substring = true))
+        composeRule.onNodeWithText("earlier overflow", substring = true).assertIsDisplayed()
+        projects.performScrollToNode(hasText("Save starter and tests"))
+        composeRule.onNodeWithText("Save starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("does not run Cargo", substring = true))
+        composeRule.onNodeWithText("does not run Cargo", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun memoryBudgetWorkshopOffersOfflineCargoPractice() {
+        composeRule.onNodeWithText("Projects").performClick()
+        val projects = composeRule.onNodeWithTag("projects-list")
+        projects.performScrollToNode(hasText("Open Memory Budget walkthrough"))
+        composeRule.onNodeWithText("Open Memory Budget walkthrough").performClick()
+        projects.performScrollToNode(hasText("Reveal budget hint"))
+        composeRule.onNodeWithText("Reveal budget hint").performClick()
+        projects.performScrollToNode(hasText("Track remaining bytes.", substring = true))
+        projects.performScrollToNode(hasText("Save Memory Budget starter and tests"))
+        composeRule.onNodeWithText("Save Memory Budget starter and tests").assertIsDisplayed()
+        projects.performScrollToNode(hasText("cargo test --offline"))
+        composeRule.onNodeWithText("cargo test --offline").assertIsDisplayed()
+    }
+
+    @Test
     fun academySearchOpensNewLessonAndRequiresACheckedAnswer() {
         val academy = composeRule.onNodeWithTag("academy-lesson-list")
         academy.performScrollToNode(hasText("Search lessons"))
@@ -378,7 +423,7 @@ class MainActivityUiTest {
         composeRule.onNodeWithText(lesson).performClick()
         composeRule.onNodeWithText("add", substring = false).performScrollTo().performClick()
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
-        val reviewFlag = "In your review queue."
+        val reviewFlag = "This concept is due for review."
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(reviewFlag, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -389,6 +434,9 @@ class MainActivityUiTest {
         list.performScrollToNode(hasText(lesson))
         composeRule.onNodeWithText(lesson).performClick()
         composeRule.onNodeWithText(reviewFlag, substring = true).performScrollTo().assertIsDisplayed()
+        if (composeRule.onAllNodesWithText("Start a new attempt").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Start a new attempt").performScrollTo().performClick()
+        }
         composeRule.onNodeWithText("add 14", substring = false).performScrollTo().performClick()
         composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -418,6 +466,39 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun editorFocusReducesChromeWithoutLosingDraftOrCompilerAccess() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val draft = File(context.filesDir, "drafts/main.rs")
+        val original = runBlocking { LocalProjectStore.readDraft(context) }
+        val edited = original + "\n// focus mode keeps this draft"
+        composeRule.onNodeWithText("Forge").performClick()
+        val editor = composeRule.onNodeWithText("Write Rust source")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == original }
+                .getOrDefault(false)
+        }
+
+        composeRule.onNodeWithText("A quiet place to shape code.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Focus editor").performScrollTo().performClick()
+        val exit = composeRule.onNodeWithText("Exit editor focus")
+        assertEquals("Focus mode on", exit.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        composeRule.onNodeWithText("A quiet place to shape code.").assertDoesNotExist()
+        editor.performScrollTo().performTextReplacement(edited)
+        composeRule.waitUntil(timeoutMillis = 10_000) { draft.isFile && draft.readText() == edited }
+
+        composeRule.activityRule.scenario.recreate()
+        exit.performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shell").performClick()
+        composeRule.onNodeWithText("Compile & run").assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        exit.performScrollTo().performClick()
+        composeRule.onNodeWithText("A quiet place to shape code.").performScrollTo().assertIsDisplayed()
+        assertEquals(edited, editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        editor.performScrollTo().performTextReplacement(original)
+        composeRule.waitUntil(timeoutMillis = 10_000) { draft.isFile && draft.readText() == original }
+    }
+
+    @Test
     fun forgeCompletionAndIndentCanBeUndone() {
         composeRule.onNodeWithText("Forge").performClick()
         val editor = composeRule.onNodeWithText("Write Rust source")
@@ -441,18 +522,84 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun lessonDemoStateSurvivesNavigationAwayAndBack() {
+    fun ownershipPredictionStateSurvivesNavigationAndCompletesAllTraces() {
         composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
         composeRule.onNodeWithText("The ownership idea").performClick()
-        composeRule.onNodeWithText("Move value to second").performScrollTo().performClick()
-        composeRule.onNodeWithText("String ownership currently belongs to second.")
-            .performScrollTo().assertIsDisplayed()
+        fun predict(answer: String, feedback: String) {
+            composeRule.onNodeWithText(answer).performScrollTo().performClick()
+            composeRule.onNodeWithText("Check prediction").performScrollTo().performClick()
+            composeRule.onNodeWithText(feedback, substring = true).performScrollTo().assertIsDisplayed()
+        }
 
+        composeRule.onNodeWithText("Before the second line").performScrollTo().assertIsDisplayed()
+        predict("Both first and second", "Not quite. Only second is usable.")
+        composeRule.onNodeWithText("Value moved out").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Forge").performClick()
         composeRule.onNodeWithText("Academy").performClick()
-
-        composeRule.onNodeWithText("String ownership currently belongs to second.")
+        composeRule.onNodeWithText("Not quite. Only second is usable.", substring = true)
             .performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Next trace").performScrollTo().performClick()
+        predict("Both first and second", "u32 implements Copy")
+        composeRule.onNodeWithText("Next trace").performScrollTo().performClick()
+        predict("Both first and second", "String::clone duplicates the text")
+        composeRule.onNodeWithText("Finish trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("Trace complete:", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun borrowingLaboratoryLetsLearnerCompareReferenceLastUse() {
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText("The ownership idea"))
+        composeRule.onNodeWithText("The ownership idea").performClick()
+        composeRule.onNodeWithText("Open borrow challenge").performScrollTo().performClick()
+        composeRule.onNodeWithText("Choose B: write, then read").performScrollTo().performClick()
+        composeRule.onNodeWithText("rustc rejects B with E0502.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Choose A: read, then write").performScrollTo().performClick()
+        composeRule.onNodeWithText("The shared borrow can end", substring = true)
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun resultQuickCheckRotatesAndKeepsAttemptAcrossNavigation() {
+        val title = "Result for recoverable failure"
+        val alternate = "Which line prints, and can the program continue after this match?"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+
+        // Exercise remains valid after prior practice on the same install.
+        val originalChoice = "A recoverable failure carrying a value of type"
+        val original = composeRule.onAllNodesWithText(originalChoice, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        val correct = if (original) originalChoice else "out of range, then the program continues"
+        composeRule.onNodeWithText(correct, substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Check answer").performScrollTo().performClick()
+        composeRule.onNodeWithText("Correct.", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Start a new attempt").performScrollTo().performClick()
+
+        val nextPrompt = if (original) alternate else "What does the `Err(E)` variant of `Result<T, E>` represent?"
+        composeRule.onNodeWithText(nextPrompt).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Forge").performClick()
+        composeRule.onNodeWithText("Academy").performClick()
+        composeRule.onNodeWithText(nextPrompt).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun iteratorTraceShowsWorkOnlyWhenItemsAreRequested() {
+        val title = "Iterator adapters map and filter"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(title))
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText("Open iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("Predict map 1").performScrollTo().performClick()
+        composeRule.onNodeWithText("Not quite. The map closure", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ready").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Advance iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("map 1\nSome(2)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Advance iterator trace").performScrollTo().performClick()
+        composeRule.onNodeWithText("map 2\nmap 3\n[4, 6]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Try iterator trace again").performScrollTo().performClick()
+        composeRule.onNodeWithText("Predict ready").performScrollTo().assertIsDisplayed()
     }
 
     @Test

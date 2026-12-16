@@ -14,3 +14,13 @@ No source is sent to an AI service. Future generative integrations must be optio
 *“May the things we create carry a little of the light left behind by those we love.”*
 
 The Bellatrix companion page displays this dedication in the app. Bellatrix is included in her memory; the dedication should remain dignified and non-promotional.
+
+### Guided diagnosis: E0382
+
+Paste a real E0382 diagnostic (or enter the code) on the Bellatrix tab to
+unlock a staged walkthrough. Forge also offers **Open Bellatrix walkthrough**
+next to a structured E0382 diagnostic; opening it shares no source code. Trace the transfer first, then read a conceptual
+explanation, predict how a related program behaves, and reveal its alternative
+only on request. The examples are authored and local; Bellatrix does not check
+or modify your program. See the [Rust error index for E0382](https://doc.rust-lang.org/error_codes/E0382.html)
+and the [Rust Book on references and borrowing](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html).

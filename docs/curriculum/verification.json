@@ -1,0 +1,337 @@
+{
+  "first-program": {
+    "kind": "program",
+    "stdout": "Hello, Rust!\n"
+  },
+  "printing": {
+    "kind": "statements"
+  },
+  "variables": {
+    "kind": "statements"
+  },
+  "mutability": {
+    "kind": "program"
+  },
+  "shadowing": {
+    "kind": "statements"
+  },
+  "types": {
+    "kind": "program",
+    "stdout": "0\n"
+  },
+  "scalar-types": {
+    "kind": "statements"
+  },
+  "numeric-literals": {
+    "kind": "statements"
+  },
+  "tuples": {
+    "kind": "program"
+  },
+  "arrays": {
+    "kind": "statements"
+  },
+  "functions": {
+    "kind": "program"
+  },
+  "multiple-parameters": {
+    "kind": "statements"
+  },
+  "return-expressions": {
+    "kind": "library"
+  },
+  "block-expressions": {
+    "kind": "program"
+  },
+  "if-expressions": {
+    "kind": "program"
+  },
+  "loop-break": {
+    "kind": "program"
+  },
+  "while-loops": {
+    "kind": "statements"
+  },
+  "for-ranges": {
+    "kind": "statements"
+  },
+  "match": {
+    "kind": "library"
+  },
+  "patterns": {
+    "kind": "statements"
+  },
+  "ownership-intro": {
+    "kind": "program"
+  },
+  "move-string": {
+    "kind": "statements",
+    "stdout": "ferrum\n"
+  },
+  "copy-clone": {
+    "kind": "program"
+  },
+  "shared-borrow": {
+    "kind": "program",
+    "stdout": "café: 5 bytes\n"
+  },
+  "mutable-borrow": {
+    "kind": "program"
+  },
+  "borrow-scopes": {
+    "kind": "program"
+  },
+  "string-slices": {
+    "kind": "program"
+  },
+  "slices": {
+    "kind": "program"
+  },
+  "ownership-apis": {
+    "kind": "program"
+  },
+  "explicit-lifetimes": {
+    "kind": "program"
+  },
+  "structs": {
+    "kind": "statements"
+  },
+  "tuple-structs": {
+    "kind": "statements"
+  },
+  "methods": {
+    "kind": "program"
+  },
+  "associated-functions": {
+    "kind": "program"
+  },
+  "enums": {
+    "kind": "program"
+  },
+  "option": {
+    "kind": "statements"
+  },
+  "option-match": {
+    "kind": "library"
+  },
+  "let-else": {
+    "kind": "library"
+  },
+  "enum-patterns": {
+    "kind": "library"
+  },
+  "newtype": {
+    "kind": "program"
+  },
+  "vec": {
+    "kind": "statements"
+  },
+  "hashmap": {
+    "kind": "statements"
+  },
+  "hashmap-entry": {
+    "kind": "statements"
+  },
+  "hashset": {
+    "kind": "statements"
+  },
+  "collection-borrows": {
+    "kind": "program"
+  },
+  "iter-mut": {
+    "kind": "statements"
+  },
+  "map-filter": {
+    "kind": "statements"
+  },
+  "collect": {
+    "kind": "statements"
+  },
+  "closures": {
+    "kind": "statements"
+  },
+  "closure-captures": {
+    "kind": "program"
+  },
+  "result": {
+    "kind": "program",
+    "stdout": "Listening on 8080\n"
+  },
+  "question-mark": {
+    "kind": "library"
+  },
+  "option-combinators": {
+    "kind": "program"
+  },
+  "custom-errors": {
+    "kind": "library"
+  },
+  "panic-result": {
+    "kind": "program"
+  },
+  "modules": {
+    "kind": "modules"
+  },
+  "visibility": {
+    "kind": "program"
+  },
+  "paths-use": {
+    "kind": "program"
+  },
+  "cargo-package": {
+    "kind": "cargo"
+  },
+  "unit-tests": {
+    "kind": "test"
+  },
+  "integration-tests": {
+    "kind": "integration"
+  },
+  "generic-functions": {
+    "kind": "statements",
+    "stdout": "42\nhello\n"
+  },
+  "generic-structs": {
+    "kind": "program"
+  },
+  "traits": {
+    "kind": "program"
+  },
+  "trait-bounds": {
+    "kind": "program"
+  },
+  "derive": {
+    "kind": "program"
+  },
+  "impl-trait": {
+    "kind": "statements"
+  },
+  "dyn-trait": {
+    "kind": "program"
+  },
+  "associated-types": {
+    "kind": "statements"
+  },
+  "from-into": {
+    "kind": "program"
+  },
+  "trait-coherence": {
+    "kind": "library"
+  },
+  "box": {
+    "kind": "statements"
+  },
+  "rc": {
+    "kind": "statements"
+  },
+  "arc": {
+    "kind": "program"
+  },
+  "refcell": {
+    "kind": "statements"
+  },
+  "mutex": {
+    "kind": "statements"
+  },
+  "threads": {
+    "kind": "statements"
+  },
+  "channels": {
+    "kind": "program"
+  },
+  "send-sync": {
+    "kind": "program"
+  },
+  "atomics": {
+    "kind": "library"
+  },
+  "deadlocks": {
+    "kind": "library"
+  },
+  "future": {
+    "kind": "statements",
+    "stdout": ""
+  },
+  "async-await": {
+    "kind": "library"
+  },
+  "async-runtime": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "async-errors": {
+    "kind": "library"
+  },
+  "pinning": {
+    "kind": "program"
+  },
+  "file-io": {
+    "kind": "library"
+  },
+  "buffered-io": {
+    "kind": "statements"
+  },
+  "cli-args": {
+    "kind": "arguments"
+  },
+  "env-config": {
+    "kind": "environment"
+  },
+  "dependencies": {
+    "kind": "dependency"
+  },
+  "raii-drop": {
+    "kind": "program"
+  },
+  "deref": {
+    "kind": "program"
+  },
+  "into-iterator": {
+    "kind": "program"
+  },
+  "macros": {
+    "kind": "program"
+  },
+  "unsafe": {
+    "kind": "unsafe"
+  },
+  "ffi": {
+    "kind": "foreign-link"
+  },
+  "formatting-lint": {
+    "kind": "library"
+  },
+  "documentation": {
+    "kind": "doctest"
+  },
+  "performance": {
+    "kind": "timing"
+  },
+  "release-build": {
+    "kind": "profile"
+  },
+  "iterator-errors": {
+    "kind": "program",
+    "stdout": "invalid record\n"
+  },
+  "entry-api": {
+    "kind": "program",
+    "stdout": "2\n"
+  },
+  "slice-patterns": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "checked-arithmetic": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "validated-newtypes": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "borrowed-parsers": {
+    "kind": "program",
+    "stdout": ""
+  }
+}
