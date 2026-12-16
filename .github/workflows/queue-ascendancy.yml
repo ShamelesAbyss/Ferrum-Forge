@@ -1,0 +1,65 @@
+name: Queue Ascendancy release
+on:
+  workflow_run:
+    workflows: [Android CI]
+    types: [completed]
+    branches: [main]
+permissions: {}
+concurrency:
+  group: ferrum-v1.2.0-release-queue
+  cancel-in-progress: false
+jobs:
+  queue:
+    if: >-
+      github.repository == 'ShamelesAbyss/Ferrum-Forge' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_commit.message == 'Queue v1.2.0 | Ascendancy (one-shot)'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ github.event.workflow_run.head_sha }}
+      BASE: d9630da9c02eb81d066e7efe59f720e9698feb40
+      KEY_READY: ${{ secrets.FERRUM_APK_SIGNING != '' }}
+      CERT_READY: ${{ vars.FERRUM_SIGNING_CERT_SHA256 != '' }}
+    steps:
+      - name: Dispatch the audited release gate for the one approved main child
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          test "$KEY_READY" = true
+          test "$CERT_READY" = true
+          root="repos/$GITHUB_REPOSITORY"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          gh api "$root/commits/$SOURCE" | jq -e --arg src "$SOURCE" --arg base "$BASE" '
+            .sha == $src and (.parents | map(.sha)) == [$base]
+            and .commit.message == "Queue v1.2.0 | Ascendancy (one-shot)"
+            and (.files | map([.filename, .status]) | sort) ==
+              [[".github/workflows/queue-ascendancy.yml", "added"], ["docs/releases/v1.2.0.md", "modified"]]
+          ' >/dev/null
+          test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$SOURCE"
+          query="head_sha=$SOURCE&branch=main&event=push&status=success"
+          for attempt in $(seq 1 80); do
+            count="$(gh api "$root/actions/workflows/reproducible-android.yml/runs?$query" --jq .total_count)"
+            if [[ "$count" =~ ^[1-9][0-9]*$ ]]; then
+              break
+            fi
+            test "$attempt" -lt 80
+            sleep 15
+          done
+          test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$SOURCE"
+          test -z "$(git ls-remote "$remote" refs/tags/v1.2.0)"
+          tags="$(gh api --paginate "$root/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq v1.2.0 <<<"$tags"; then
+            echo 'Ascendancy release or draft already exists; refusing to dispatch.'
+            exit 1
+          fi
+          dispatched="$(gh api "$root/actions/workflows/ascendancy-release.yml/runs?head_sha=$SOURCE&branch=main&event=workflow_dispatch" --jq .total_count)"
+          test "$dispatched" = 0
+          gh workflow run ascendancy-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f source="$SOURCE" -f publish=true
