@@ -621,6 +621,7 @@ private fun LessonDetail(
         when (lesson.id) {
             "ownership-intro" -> OwnershipObservatory()
             "map-filter" -> IteratorTrace()
+            "vec" -> CodeReviewPractice()
             "option" -> OptionRepairCard()
             "question-mark" -> QuestionMarkDiagnostic()
             "integration-tests" -> BoundaryWorkshopCard()

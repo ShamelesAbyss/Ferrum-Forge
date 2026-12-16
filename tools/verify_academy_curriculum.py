@@ -338,6 +338,44 @@ def verify_log_inspector(cargo: str, env: dict) -> None:
     print('Log Inspector: starter incomplete as designed; all five staged acceptance checks pass on reference')
 
 
+def verify_code_review(rustc: str, env: dict) -> None:
+    ui = ROOT / 'app/src/main/java/com/shamelessabyss/ferrumforge/ui/CodeReviewPractice.kt'
+    content = ui.read_text(encoding='utf-8')
+
+    def displayed(name, pattern):
+        match = re.search(pattern.format(name=name), content, re.S)
+        if not match:
+            raise ValueError(f'Code Review is missing {name}')
+        return match[1]
+
+    specimen_pattern = r'private val {name} = """(.*?)"""\.trimIndent\(\)'
+    const_pattern = r'private const val {name} = "([^"\n]+)"'
+    proposed = displayed('suggestedCode', specimen_pattern)
+    repaired = displayed('reviewedCode', specimen_pattern)
+    if proposed.count('pages.dedup();') != 1:
+        raise ValueError('Expected suggestion to show exactly one dedup call')
+    cases = (
+        (proposed, displayed('suggestedOutput', const_pattern)),
+        (proposed.replace('pages.dedup();', 'pages.sort_unstable(); pages.dedup();'), displayed('sortedOutput', const_pattern)),
+        (repaired, displayed('reviewedOutput', const_pattern)),
+    )
+    if len({output for _, output in cases}) != 3:
+        raise ValueError('The review test must distinguish both faults from the repair')
+    input_ = displayed('reviewInput', const_pattern)
+    with tempfile.TemporaryDirectory(prefix='academy-review-') as tmp:
+        work = Path(tmp)
+        source = work / 'review.rs'
+        exe = work / ('review.exe' if os.name == 'nt' else 'review')
+        for code, expected in cases:
+            source.write_text(code + '\nfn main() { println!("{:?}", unique_pages(' + input_ + ')); }\n',
+                              encoding='utf-8')
+            invoke([rustc, f'--edition={EDITION}', str(source), '-o', str(exe)], work, env)
+            actual = invoke([str(exe)], work, env)
+            if actual != expected + '\n':
+                raise ValueError(f'Code Review displayed output {expected!r}, but rustc produced {actual!r}')
+    print('Code Review: exact regression distinguishes the adjacent-only and sorted bugs from the repair')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--inventory-only', action='store_true')
@@ -364,6 +402,7 @@ def main():
             raise ValueError(f'Expected {name} {PINNED}')
     verify_ownership_observatory(rustc, env)
     verify_iterator_trace(rustc, env)
+    verify_code_review(rustc, env)
     verify_question_mark_diagnostic(rustc, env)
     verify_boundary_workshop(rustc, env)
     verify_log_inspector(cargo, env)

@@ -687,6 +687,24 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun codeReviewFindsARegressionRatherThanTrustingASuggestion() {
+        val lesson = "Vectors for growable sequences"
+        composeRule.onNodeWithTag("academy-lesson-list").performScrollToNode(hasText(lesson))
+        composeRule.onNodeWithText(lesson).performClick()
+        composeRule.onNodeWithText("Open code review").performScrollTo().performClick()
+        composeRule.onNodeWithText("It always sorts the page numbers").performScrollTo().performClick()
+        composeRule.onNodeWithText("dedup does not sort.", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Separated duplicates might survive").performScrollTo().performClick()
+        composeRule.onNodeWithText("vec![2, 2, 1]").performScrollTo().performClick()
+        composeRule.onNodeWithText("Adjacent repeats are worth testing", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("vec![3, 1, 3, 2]").performScrollTo().performClick()
+        composeRule.onNodeWithText("Suggested: [3, 1, 3, 2]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sorting first: [1, 2, 3]").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Order-preserving repair: [3, 1, 2]").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun editorCaretSurvivesRouteRemovalAndRestoration() {
         val source = "fn main() { println!(\"caret-state\"); }"
         composeRule.onNodeWithText("Forge").performClick()
