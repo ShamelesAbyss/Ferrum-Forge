@@ -167,6 +167,13 @@ object ProjectChallengeCatalog {
             listOf("Parse and validate minute and depth without reading the whole input.", "Track the original line number on each rejected record.", "Use separate alarm thresholds for opening and clearing."),
             listOf("An invalid reading does not advance the last accepted timestamp.", "The alarm does not flip inside the gap between thresholds.", "Input I/O failures are not counted as rejected measurements."),
             listOf("BufRead", "Result", "Option", "callbacks", "hysteresis")
+        ),
+        ProjectChallenge(
+            "forge-queue", "Forge Queue", "Advanced", 90,
+            "Build a deterministic planner for a dependency graph. Run each target once after its requirements, or explain why work cannot start.",
+            listOf("Validate job names and references before planning.", "Take the smallest ready job after every state change.", "Tell blocked targets apart from nodes proven to be in a cycle."),
+            listOf("A diamond dependency schedules each target exactly once.", "A newly ready job is compared against all queued jobs.", "Invalid dependencies are reported before a cycle result."),
+            listOf("graph traversal", "BTreeSet", "borrowed names", "typed errors")
         )
     )
 }

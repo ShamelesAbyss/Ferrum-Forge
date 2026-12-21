@@ -351,20 +351,20 @@ class MainActivityUiTest {
                     .hide(WindowInsetsCompat.Type.ime())
             }
             // WorkspaceScreenshotsInstrumentedTest checks panel layout with controlled bounds.
-            // This test checks rotation and source state regardless of the viewport breakpoint.
+            // The editor must retain its source and be reachable even in a shorter viewport.
             val portrait = awaitWindow(Configuration.ORIENTATION_PORTRAIT)
 
             Log.i("FerrumRotation", "Requesting landscape")
             onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             val expanded = awaitWindow(Configuration.ORIENTATION_LANDSCAPE, differentFrom = portrait)
             Log.i("FerrumRotation", "Landscape window focused; verifying editor")
-            composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
 
             Log.i("FerrumRotation", "Requesting portrait")
             onPlatformMain { checkNotNull(it).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
             val restored = awaitWindow(Configuration.ORIENTATION_PORTRAIT, differentFrom = expanded)
             Log.i("FerrumRotation", "Portrait window focused; verifying editor")
-            composeRule.onNodeWithText(source, substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText(source, substring = true).performScrollTo().assertIsDisplayed()
 
             Log.i("FerrumRotation", "Recreating settled portrait Activity")
             onPlatformMain { checkNotNull(it).recreate() }

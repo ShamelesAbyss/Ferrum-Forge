@@ -179,6 +179,35 @@ object RustCoach {
         else -> null
     }
 
+    private val textIndexing = Tip(
+        "Text indexing needs a byte or character decision",
+        "Rust strings are UTF-8. A whole number does not say whether you want a raw byte, a Unicode scalar value, or a user-visible character.",
+        "Use as_bytes().get(i) for one byte or chars().nth(i) for one Unicode scalar value. For a byte-range slice, use get(start..end) to check both bounds and character boundaries."
+    )
+    private val missingDebug = Tip(
+        "The type has no Debug representation",
+        "An operation requires Debug: for example, debug formatting with {:?} or a function that declares a Debug bound.",
+        "Check the diagnostic notes for who requires Debug. If you own a struct and its fields implement Debug, derive(Debug) can provide a developer-facing representation. Otherwise choose a field or another representation that already supports it."
+    )
+    private val missingDisplay = Tip(
+        "The type has no Display representation",
+        "An operation requires Display: for example, user-facing formatting with {} or a function that declares a Display bound.",
+        "Decide who will read this output. For user-facing text, format specific fields or implement Display for your own type. Use {:?} only when you need debug output and the type implements Debug."
+    )
+    private val missingFormattingTrait = Regex(
+        """^`[^`\r\n]{1,240}` doesn't implement `(?:(?:std|core)::fmt::)?(Debug|Display)`$"""
+    )
+    private fun traitBoundTip(message: String): Tip? {
+        val header = message.trimStart()
+        questionMarkTip(header)?.let { return it }
+        if (header.startsWith("the type `str` cannot be indexed by `")) return textIndexing
+        return when (missingFormattingTrait.matchEntire(header)?.groupValues?.get(1)) {
+            "Debug" -> missingDebug
+            "Display" -> missingDisplay
+            else -> null
+        }
+    }
+
     private val missingSemicolon = Tip(
         "Expected a semicolon",
         "Rust reached the next token before the preceding statement was complete.",
@@ -209,7 +238,7 @@ object RustCoach {
     fun forDiagnostic(code: String?, message: String, sourceLine: Int? = null): Guidance {
         val normalized = code?.trim()?.takeIf(exactCode::matches)?.uppercase()
         val tip = when {
-            normalized == "E0277" -> questionMarkTip(message.trimStart()) ?: tips[normalized]
+            normalized == "E0277" -> traitBoundTip(message) ?: tips[normalized]
             normalized != null -> tips[normalized]
             message.startsWith("expected `;`", ignoreCase = true) -> missingSemicolon
             message.startsWith("this file contains an unclosed delimiter", ignoreCase = true) ||
