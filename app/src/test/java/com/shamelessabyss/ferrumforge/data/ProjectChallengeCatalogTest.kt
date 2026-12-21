@@ -6,9 +6,14 @@ import org.junit.Test
 
 class ProjectChallengeCatalogTest {
     @Test
-    fun containsTwentyUniqueSubstantiveChallenges() {
+    fun containsUniqueSubstantiveChallengesAndWorkshopStarters() {
         val challenges = ProjectChallengeCatalog.challenges
-        assertEquals(20, challenges.size)
+        assertEquals(22, challenges.size)
+        assertEquals(
+            setOf("stockroom-planner", "rail-dispatch", "tide-alert"),
+            challenges.map { it.id }.filter(AcademyStarter::hasStarter).toSet()
+        )
+        assertTrue(!AcademyStarter.hasStarter("../rail-dispatch"))
         assertEquals(challenges.size, challenges.map { it.id }.toSet().size)
         assertEquals(challenges.size, challenges.map { it.title }.toSet().size)
 

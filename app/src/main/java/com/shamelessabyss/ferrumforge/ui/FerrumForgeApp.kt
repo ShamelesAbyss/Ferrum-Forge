@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -27,6 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -93,7 +99,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -103,7 +111,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -138,6 +148,7 @@ import com.shamelessabyss.ferrumforge.ui.editor.RustEditorSnippet
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxPalette
 import com.shamelessabyss.ferrumforge.ui.editor.RustSyntaxVisualTransformation
 import com.shamelessabyss.ferrumforge.ui.editor.rustLineCount
+import com.shamelessabyss.ferrumforge.ui.editor.sourceLineStart
 import com.shamelessabyss.ferrumforge.ui.editor.applyRustEditorInput
 import com.shamelessabyss.ferrumforge.ui.editor.findRustSearchMatches
 import com.shamelessabyss.ferrumforge.ui.editor.EditorFileKey
@@ -408,7 +419,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                 }
             }
         ) { contentPadding ->
-            Row(Modifier.fillMaxSize().padding(contentPadding)) {
+            Row(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding)) {
                 if (expanded) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         ForgeRoute.entries.forEach { item ->
@@ -506,9 +517,18 @@ private fun AcademyPage(
     onOpenInForge: (RustLesson) -> Unit
 ) {
     val lessonStateHolder = rememberSaveableStateHolder()
+    val academyListState = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var unfinishedOnly by rememberSaveable { mutableStateOf(false) }
     var reviewOnly by rememberSaveable { mutableStateOf(false) }
+    var reasoningLabOpen by rememberSaveable { mutableStateOf(false) }
+    if (reasoningLabOpen) {
+        BackHandler { reasoningLabOpen = false }
+        lessonStateHolder.SaveableStateProvider("rust-reasoning-lab") {
+            GuidedLab(onClose = { reasoningLabOpen = false })
+        }
+        return
+    }
     if (evidence == null) {
         Text("Loading saved Academy progress…")
         return
@@ -536,6 +556,7 @@ private fun AcademyPage(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 880.dp).fillMaxSize().testTag("academy-lesson-list"),
+            state = academyListState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -572,6 +593,27 @@ private fun AcademyPage(
                     }
                 }
             }
+            item(key = "academy-reasoning-lab") {
+                ForgeCard {
+                    Text(
+                        "RUST REASONING LAB",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("Predict what Rust does, try a choice, and see why it works.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Works offline. No compiler setup required.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = { reasoningLabOpen = true },
+                        modifier = Modifier.fillMaxWidth().testTag("academy-open-reasoning-lab")
+                    ) { Text("Open Rust Reasoning Lab") }
+                }
+            }
+            item(key = "academy-recall-lab") { RecallLabCard() }
             item(key = "academy-filter") {
                 OutlinedTextField(
                     value = query,
@@ -646,6 +688,11 @@ private fun LessonDetail(
     val quiz = remember(lesson, variant) { variant?.forLesson(lesson) ?: lesson }
     var chosen by rememberSaveable(lesson.id) { mutableIntStateOf(-1) }
     var checked by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    var expectedRevealed by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    var hintRevealed by rememberSaveable(lesson.id) { mutableStateOf(false) }
+    val practiceRequester = remember { BringIntoViewRequester() }
+    val checkRequester = remember { BringIntoViewRequester() }
+    val navigationScope = rememberCoroutineScope()
     var choiceOrder by rememberSaveable(lesson.id, lesson.quizQuestion) {
         mutableStateOf(quizChoiceOrder(quiz.quizOptions.size))
     }
@@ -655,8 +702,18 @@ private fun LessonDetail(
     ) {
         TextButton(onClick = onBack) { Text("←  Back to lessons") }
         Text(lesson.chapter.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        Text(lesson.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(lesson.title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("${lesson.durationMinutes} min  ·  ${lesson.concept}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Read → Predict → Practise → Check",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { navigationScope.launch { practiceRequester.bringIntoView() } },
+                    modifier = Modifier.weight(1f)) { Text("Go to exercise") }
+                TextButton(onClick = { navigationScope.launch { checkRequester.bringIntoView() } },
+                    modifier = Modifier.weight(1f)) { Text("Go to quick check") }
+            }
+        }
         ForgeCard {
             Text("THE IDEA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(lesson.explanation, style = MaterialTheme.typography.bodyLarge)
@@ -664,8 +721,17 @@ private fun LessonDetail(
         ForgeCard {
             Text("RUST EXAMPLE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             CodeBlock(lesson.example)
-            Text("Expected behavior", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium)
+            Text("Predict what happens before revealing the behavior.",
+                style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                onClick = { expectedRevealed = !expectedRevealed },
+                modifier = Modifier.fillMaxWidth().testTag("lesson-reveal-expected")
+            ) { Text(if (expectedRevealed) "Hide expected behavior" else "Reveal expected behavior") }
+            if (expectedRevealed) {
+                Text("Expected behavior", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(lesson.expectedBehavior, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             Text("The example is instructional and is not run automatically. Open it in Forge to use the optional self-hosted compile/run panel.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when (lesson.id) {
@@ -677,9 +743,18 @@ private fun LessonDetail(
             "integration-tests" -> BoundaryWorkshopCard()
         }
         ForgeCard {
-            Text("YOUR TURN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text("YOUR TURN", modifier = Modifier.bringIntoViewRequester(practiceRequester).semantics { heading() },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(lesson.exercise, style = MaterialTheme.typography.bodyLarge)
-            Text("Hint: ${lesson.hint}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(
+                onClick = { hintRevealed = !hintRevealed },
+                modifier = Modifier.testTag("lesson-reveal-hint")
+            ) { Text(if (hintRevealed) "Hide hint" else "Reveal a hint") }
+            if (hintRevealed) {
+                Text(lesson.hint, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             Text("Opens an editable copy in Projects without replacing your draft. Some examples are teaching fragments.")
             OutlinedButton(
                 onClick = { onOpenInForge(lesson) },
@@ -691,7 +766,8 @@ private fun LessonDetail(
             }
         }
         ForgeCard {
-            Text("QUICK CHECK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text("QUICK CHECK", modifier = Modifier.bringIntoViewRequester(checkRequester).semantics { heading() },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             if (hasConceptualCheck) {
                 Text("Conceptual check recorded for this lesson.", style = MaterialTheme.typography.bodySmall)
             }
@@ -722,7 +798,8 @@ private fun LessonDetail(
                     } ?: if (chosen == quiz.correctOption) "Correct. The explanation above is the key idea."
                     else "Not quite. Revisit the explanation and try again.",
                     color = if (chosen == quiz.correctOption) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (needsReview) {
@@ -839,7 +916,12 @@ private fun ForgePage(
     }
     val editorSource = editorValue.text
     val editorLineCount = remember(editorSource) { rustLineCount(editorSource) }
-    val renderedLineCount = editorLineCount.coerceAtMost(MAX_RENDERED_EDITOR_LINE_NUMBERS)
+    val renderedLineCount = editorLineCount.coerceIn(15, MAX_RENDERED_EDITOR_LINE_NUMBERS)
+    val gutterText = remember(renderedLineCount) { (1..renderedLineCount).joinToString("\n") }
+    var lineJumpOpen by rememberSaveable(projectFolder, projectFile) { mutableStateOf(false) }
+    var lineJumpText by rememberSaveable(projectFolder, projectFile) { mutableStateOf("") }
+    var pendingManualLine by remember(fileKey) { mutableIntStateOf(0) }
+    var editorRevealRequest by remember { mutableIntStateOf(0) }
     val colorScheme = MaterialTheme.colorScheme
     val syntaxTransformation = remember(colorScheme) {
         RustSyntaxVisualTransformation(
@@ -911,15 +993,52 @@ private fun ForgePage(
         editorSession.edit(editorValue.copy(selection = TextRange(match.start, match.end), composition = null))
     }
     fun navigateToDiagnosticLine(lineNumber: Int) {
-        val lines = editorValue.text.split('\n')
-        val targetLine = (lineNumber - 1).coerceIn(0, lines.lastIndex)
-        val offset = lines.take(targetLine).sumOf { it.length + 1 }.coerceIn(0, editorValue.text.length)
-        editorSession.edit(editorValue.copy(selection = TextRange(offset), composition = null))
+        if (isFileSwitching || !isDraftReady) return
+        val current = editorSession.value
+        val offset = sourceLineStart(current.text, lineNumber) ?: return
+        editorSession.edit(current.copy(selection = TextRange(offset), composition = null))
         editorFocusRequester.requestFocus()
+    }
+    fun openLineJump() {
+        lineJumpText = ""
+        lineJumpOpen = true
+    }
+    if (lineJumpOpen) {
+        val targetLine = lineJumpText.toIntOrNull()?.takeIf { it in 1..editorLineCount }
+        fun acceptLine() {
+            if (targetLine != null && !isFileSwitching && isDraftReady) {
+                lineJumpOpen = false
+                pendingManualLine = targetLine
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { lineJumpOpen = false },
+            title = { Text("Go to source line") },
+            text = {
+                OutlinedTextField(
+                    value = lineJumpText,
+                    onValueChange = { value -> lineJumpText = value.filter { it in '0'..'9' }.take(6) },
+                    modifier = Modifier.fillMaxWidth().testTag("rust-line-jump-input"),
+                    label = { Text("Line from 1 to $editorLineCount") },
+                    supportingText = { Text("Wrapped screen rows count as one source line.") },
+                    singleLine = true,
+                    isError = lineJumpText.isNotEmpty() && targetLine == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { acceptLine() })
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { acceptLine() }, enabled = targetLine != null && !isFileSwitching && isDraftReady) {
+                    Text("Jump")
+                }
+            },
+            dismissButton = { TextButton(onClick = { lineJumpOpen = false }) { Text("Cancel") } }
+        )
     }
     LaunchedEffect(pendingDiagnosticLine, projectFolder, projectFile) {
         if (pendingDiagnosticLine > 0) {
-            navigateToDiagnosticLine(pendingDiagnosticLine)
+            pendingManualLine = pendingDiagnosticLine
+            editorRevealRequest += 1
             onDiagnosticNavigationComplete()
         }
     }
@@ -967,6 +1086,14 @@ private fun ForgePage(
         if (completionVisible) rustCompletions(editorValue) else emptyList()
     }
     val editorContent: @Composable () -> Unit = {
+        // The editor can be unmounted behind a full-height auxiliary pane.
+        // Request focus only here, after the text field is back in composition.
+        LaunchedEffect(pendingManualLine, isDraftReady, isFileSwitching) {
+            if (pendingManualLine > 0 && isDraftReady && !isFileSwitching) {
+                navigateToDiagnosticLine(pendingManualLine)
+                pendingManualLine = 0
+            }
+        }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (editorFocusMode) 10.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (editorFocusMode) 6.dp else 14.dp)
@@ -1090,23 +1217,26 @@ private fun ForgePage(
                 if (editorLimitError) {
                     Text("Edit not applied: source must fit within 256 KiB.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
+                TextButton(
+                    onClick = { openLineJump() },
+                    enabled = isDraftReady && !isFileSwitching,
+                    modifier = Modifier.testTag("rust-line-jump")
+                ) { Text("Go to line") }
                 Text("$editorLineCount lines · ${editorSource.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Column(
-                        Modifier.padding(top = 8.dp, end = 8.dp).semantics { contentDescription = "Rust editor line numbers" },
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        repeat(maxOf(15, renderedLineCount)) { line ->
-                            Text(
-                                (line + 1).toString(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = (editorFontSize - 2).sp,
-                                lineHeight = (editorFontSize + 7).sp
-                            )
-                        }
-                    }
+                    // One text layout instead of thousands of composables on a long source file.
+                    Text(
+                        gutterText,
+                        modifier = Modifier.padding(top = 8.dp, end = 8.dp)
+                            .clearAndSetSemantics { contentDescription = "Rust editor line numbers" },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = (editorFontSize - 2).sp,
+                        lineHeight = (editorFontSize + 7).sp,
+                        textAlign = TextAlign.End,
+                        softWrap = false
+                    )
                     key(projectFolder, projectFile) {
                         OutlinedTextField(
                             value = editorValue,
@@ -1130,6 +1260,7 @@ private fun ForgePage(
                                 when {
                                     event.key == Key.Spacebar -> { completionVisible = !completionVisible; true }
                                     event.key == Key.F -> { searchVisible = true; true }
+                                    event.key == Key.G -> { openLineJump(); true }
                                     event.key == Key.S -> {
                                         editorScope.launch {
                                             shortcutSaveStatus = runCatching { persistEditorSource(context, projectFolder, projectFile, editorValue.text) }
@@ -1201,6 +1332,7 @@ private fun ForgePage(
         editor = editorContent,
         modifier = Modifier.fillMaxSize(),
         compactBottomNavigation = false,
+        editorRevealRequest = editorRevealRequest,
         projectTree = {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
@@ -1240,7 +1372,10 @@ private fun ForgePage(
                 context = context,
                 source = editorValue.text,
                 activeFile = projectFile,
-                onNavigateToLine = ::navigateToDiagnosticLine
+                onNavigateToLine = { line ->
+                    pendingManualLine = line
+                    editorRevealRequest += 1
+                }
             )
         },
         bellatrix = {
@@ -1450,12 +1585,12 @@ private fun ProjectsPage(context: Context, onOpenProject: (LocalProject, String)
                 challenge = challenge,
                 isCompleted = challenge.id in completedChallenges,
                 creatingStarter = creatingStarter,
-                onCreateStarter = if (challenge.id == AcademyStarter.CHALLENGE_ID) {
+                onCreateStarter = if (AcademyStarter.hasStarter(challenge.id)) {
                     {
                         creatingStarter = true
                         scope.launch {
                             try {
-                                val project = AcademyStarter.createStockroomCopy(context)
+                                val project = AcademyStarter.createCopy(context, challenge.id)
                                 val source = LocalProjectStore.readMain(context, project)
                                 status = "Created ${project.name}. Existing files were not replaced."
                                 refresh++
@@ -1519,8 +1654,12 @@ private fun ProjectChallengeCard(
             }
             if (challenge.id == "log-inspector") LogInspectorPath()
             if (onCreateStarter != null) {
-                OutlinedButton(onClick = onCreateStarter, enabled = !creatingStarter) {
-                    Text(if (creatingStarter) "Creating copy…" else "Create Stockroom starter")
+                OutlinedButton(onClick = onCreateStarter, enabled = !creatingStarter, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (creatingStarter) "Creating copy…"
+                        else if (challenge.id == AcademyStarter.CHALLENGE_ID) "Create Stockroom starter"
+                        else "Create ${challenge.title} starter"
+                    )
                 }
                 Text("Makes an editable multi-file copy. Export to run the full Cargo project.",
                     style = MaterialTheme.typography.bodySmall)
@@ -1536,19 +1675,6 @@ private fun ProjectChallengeCard(
     }
 }
 
-private fun resolveShellPath(base: String, input: String): String? {
-    if (input.isBlank() || input.contains('\u0000')) return null
-    val parts = if (input.startsWith('/')) mutableListOf() else base.split('/').filter(String::isNotEmpty).toMutableList()
-    input.replace('\\', '/').split('/').forEach { segment ->
-        when (segment) {
-            "", "." -> Unit
-            ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
-            else -> parts += segment
-        }
-    }
-    return parts.joinToString("/")
-}
-
 @Composable
 private fun TerminalPage(
     context: Context,
@@ -1561,34 +1687,56 @@ private fun TerminalPage(
         listSaver<List<String>, String>(save = { it }, restore = { it })
     }
     var workingDirectory by rememberSaveable(projectFolder) { mutableStateOf("") }
-    var commandInput by rememberSaveable { mutableStateOf("") }
-    var commandHistory by rememberSaveable(stateSaver = stringListSaver) { mutableStateOf(emptyList()) }
-    var historyIndex by rememberSaveable { mutableIntStateOf(0) }
-    var output by rememberSaveable(stateSaver = stringListSaver) {
-        mutableStateOf(listOf("Ferrum Forge local shell. Type help for supported commands."))
+    var commandInput by remember(projectFolder) { mutableStateOf("") }
+    var commandHistory by rememberSaveable(projectFolder, stateSaver = stringListSaver) { mutableStateOf(emptyList()) }
+    var historyIndex by rememberSaveable(projectFolder) { mutableIntStateOf(0) }
+    var draftBeforeHistory by remember(projectFolder) { mutableStateOf("") }
+    // Keep only small, static help/status responses across activity recreation.
+    // Full terminal output may contain app-private source and stays in memory.
+    var savedHelp by rememberSaveable(projectFolder, stateSaver = stringListSaver) {
+        mutableStateOf(emptyList())
     }
+    var output by remember(projectFolder) {
+        mutableStateOf(savedHelp.ifEmpty { listOf("Workspace ready. Try ls to see what is here.") })
+    }
+    var transcriptRevision by remember(projectFolder) { mutableIntStateOf(0) }
     var commandBusy by remember { mutableStateOf(false) }
     var activeCommandJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
-    val outputScroll = rememberScrollState()
+    val outputScroll = androidx.compose.foundation.lazy.rememberLazyListState()
 
-    LaunchedEffect(output.size) { outputScroll.animateScrollTo(outputScroll.maxValue) }
+    LaunchedEffect(transcriptRevision) {
+        if (output.isNotEmpty()) {
+            outputScroll.scrollToItem(output.indexOfLast { it.startsWith("$ ") }.coerceAtLeast(0))
+        }
+    }
 
     fun finishShellCommand(command: String, response: String) {
-        output = (output + listOf("$ $command", response)).takeLast(300)
+        output = appendShellOutput(output, command, response)
+        if (command.equals("help", ignoreCase = true)) {
+            savedHelp = appendShellOutput(emptyList(), "help", response)
+        }
+        transcriptRevision += 1
         commandBusy = false
     }
 
-    fun submitCommand() {
-        val sourceLine = commandInput.trim()
+    fun submitCommand(input: String = commandInput) {
+        val sourceLine = input.trim()
         if (sourceLine.isEmpty() || commandBusy) return
+        val tokens = parseShellCommand(sourceLine)
+        if (tokens.isNullOrEmpty()) {
+            finishShellCommand(sourceLine, "! Use one line and close any quoted path before running.")
+            return
+        }
         commandInput = ""
-        commandHistory = (commandHistory + sourceLine).takeLast(100)
+        draftBeforeHistory = ""
+        if (commandHistory.lastOrNull() != sourceLine) commandHistory = (commandHistory + sourceLine).takeLast(50)
         historyIndex = commandHistory.size
-        val tokens = sourceLine.split(Regex("\\s+")).filter(String::isNotEmpty)
         val name = tokens.firstOrNull()?.lowercase().orEmpty()
         if (name == "clear" && tokens.size == 1) {
             output = emptyList()
+            savedHelp = emptyList()
+            transcriptRevision += 1
             return
         }
 
@@ -1597,7 +1745,11 @@ private fun TerminalPage(
             val result = try {
                 when (name) {
                     "help" -> if (tokens.size == 1) {
-                        "Supported: help, clear, pwd, ls, cd, cat, history, status. Commands read app-private files only. Use the optional self-hosted compile/run panel for one Rust source file; each source transfer requires confirmation. Cargo commands are unsupported."
+                        """Supported: help, clear, pwd, ls, cd, cat, history, status
+Explore: ls [path], cd [directory], pwd
+Read: cat <file> (quote paths with spaces)
+Session: history, status, clear, help
+This is a local project browser, not an OS shell. Compile & run above is separate and asks permission before sending one source file."""
                     } else "Usage: help"
                     "pwd" -> if (tokens.size == 1) "/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}" else "Usage: pwd"
                     "status" -> if (tokens.size == 1) {
@@ -1643,7 +1795,7 @@ private fun TerminalPage(
                             projectFolder != null -> LocalProjectStore.readProjectText(context, projectFolder, target)
                             else -> error("No such workspace file: $target")
                         }
-                        if (text.length > 64 * 1024) text.take(64 * 1024) + "\n[output truncated at 64 KiB]" else text.ifEmpty { "(empty file)" }
+                        text.ifEmpty { "(empty file)" }
                     } else "Usage: cat <file>"
                     "cargo", "rustc" -> "! Cargo/rustc shell commands are unsupported. Use the self-hosted compile/run panel; it sends only the confirmed open file and runs the result locally."
                     else -> "! Unsupported command. Type help for supported commands."
@@ -1660,83 +1812,108 @@ private fun TerminalPage(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(16.dp).onPreviewKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.C && commandBusy) {
-                activeCommandJob?.cancel()
-                true
-            } else false
-        },
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("FORGE SHELL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                Text("/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-            }
-            Text(if (projectFolder == null) "Draft" else projectFolder.substringAfterLast('/'), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SelfHostedCompilerPanel(
-            context = context,
-            source = editorText,
-            activeFile = activeProjectFile,
-            onNavigateToLine = onNavigateToLine
-        )
-        Card(Modifier.weight(1f).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxSize().verticalScroll(outputScroll).padding(12.dp)) {
-                output.forEach { line ->
-                    val isError = line.startsWith("! ")
-                    val isPrompt = line.startsWith("$ ")
-                    Text(
-                        line.removePrefix("! "),
-                        color = when { isError -> MaterialTheme.colorScheme.error; isPrompt -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurfaceVariant },
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+        val shortWindow = maxHeight < 370.dp
+        val compilerLimit = (maxHeight * if (shortWindow) 0.37f else 0.43f).coerceAtLeast(42.dp)
+        Column(
+            Modifier.fillMaxSize().padding(vertical = if (shortWindow) 4.dp else 12.dp).onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.C && commandBusy) {
+                    activeCommandJob?.cancel()
+                    true
+                } else false
+            },
+            verticalArrangement = Arrangement.spacedBy(if (shortWindow) 4.dp else 8.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!shortWindow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Workshop terminal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                        Text("/workspace${if (workingDirectory.isEmpty()) "" else "/$workingDirectory"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    Text(if (projectFolder == null) "Draft" else projectFolder.substringAfterLast('/'), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = compilerLimit).verticalScroll(rememberScrollState())) {
+                    SelfHostedCompilerPanel(
+                        context = context,
+                        source = editorText,
+                        activeFile = activeProjectFile,
+                        onNavigateToLine = onNavigateToLine,
+                        compact = true
                     )
                 }
-                if (commandBusy) Text("Working…", color = MaterialTheme.colorScheme.tertiary, fontFamily = FontFamily.Monospace)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = commandInput,
-                onValueChange = { commandInput = it },
-                modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionUp -> {
-                            if (commandHistory.isNotEmpty()) {
-                                historyIndex = (historyIndex - 1).coerceAtLeast(0)
-                                commandInput = commandHistory.getOrElse(historyIndex) { "" }
-                            }
-                            true
-                        }
-                        Key.DirectionDown -> {
-                            if (historyIndex < commandHistory.lastIndex) {
-                                historyIndex += 1
-                                commandInput = commandHistory.getOrElse(historyIndex) { "" }
-                            } else {
-                                historyIndex = commandHistory.size
-                                commandInput = ""
-                            }
-                            true
-                        }
-                        else -> false
+                if (!shortWindow) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("List files" to "ls", "Location" to "pwd", "Commands" to "help", "Clear" to "clear").forEach { (label, command) ->
+                        OutlinedButton(onClick = { submitCommand(command) }, enabled = !commandBusy) { Text(label) }
                     }
-                },
-                label = { Text("Enter command") },
-                singleLine = true,
-                enabled = !commandBusy,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submitCommand() })
-            )
-            if (commandBusy) {
-                OutlinedButton(onClick = { activeCommandJob?.cancel() }) { Text("Cancel") }
-            } else {
-                Button(onClick = { submitCommand() }, enabled = commandInput.isNotBlank()) { Text("Run") }
+                }
+                Card(Modifier.weight(1f).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        state = outputScroll,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
+                    ) {
+                        items(output) { line ->
+                            val isError = line.startsWith("! ")
+                            val isPrompt = line.startsWith("$ ")
+                            Text(
+                                line.removePrefix("! "),
+                                color = when { isError -> MaterialTheme.colorScheme.error; isPrompt -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (commandBusy) item { Text("Working…", color = MaterialTheme.colorScheme.tertiary, fontFamily = FontFamily.Monospace) }
+                        if (!commandBusy && output.isEmpty()) item { Text("Console cleared.", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = commandInput,
+                    onValueChange = {
+                        commandInput = it.take(SHELL_MAX_COMMAND)
+                        historyIndex = commandHistory.size
+                    },
+                    modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                if (commandHistory.isNotEmpty()) {
+                                    if (historyIndex == commandHistory.size) draftBeforeHistory = commandInput
+                                    historyIndex = (historyIndex - 1).coerceAtLeast(0)
+                                    commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                                }
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (historyIndex < commandHistory.lastIndex) {
+                                    historyIndex += 1
+                                    commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                                } else {
+                                    historyIndex = commandHistory.size
+                                    commandInput = draftBeforeHistory
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                    label = { Text("Enter command") },
+                    singleLine = true,
+                    enabled = !commandBusy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitCommand() })
+                )
+                if (commandBusy) {
+                    OutlinedButton(onClick = { activeCommandJob?.cancel() }) { Text("Cancel") }
+                } else {
+                    Button(onClick = { submitCommand() }, enabled = commandInput.isNotBlank()) { Text("Run") }
+                }
+            }
+            if (!shortWindow) {
+                Text("Local file commands · no system shell", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text("Shell commands read app-private files only and do not launch subprocesses. The separate compiler panel requires per-run source-sharing consent.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

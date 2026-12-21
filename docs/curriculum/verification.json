@@ -333,5 +333,29 @@
   "borrowed-parsers": {
     "kind": "program",
     "stdout": ""
+  },
+  "repair-disjoint-slice-mutations": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "repair-rejected-intake": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "repair-parse-line-context": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "repair-lazy-first-invalid": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "repair-stock-atomic-update": {
+    "kind": "program",
+    "stdout": ""
+  },
+  "repair-contract-tests": {
+    "kind": "program",
+    "stdout": ""
   }
 }

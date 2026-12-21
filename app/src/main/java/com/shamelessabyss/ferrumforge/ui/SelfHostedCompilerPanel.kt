@@ -96,7 +96,8 @@ fun SelfHostedCompilerPanel(
     source: String,
     activeFile: String,
     onNavigateToLine: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val settings by CompilerBackendSettingsStore.settings(context).collectAsState(initial = SelfHostedCompilerSettings())
     val scope = rememberCoroutineScope()
@@ -108,13 +109,14 @@ fun SelfHostedCompilerPanel(
     var running by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var status by rememberSaveable { mutableStateOf("Optional self-hosted compiler is disabled until you configure it.") }
-    var output by rememberSaveable { mutableStateOf("") }
+    // Compiler diagnostics may echo source. Do not serialize the transcript into activity state.
+    var output by remember { mutableStateOf("") }
     var lastRunFingerprint by rememberSaveable { mutableStateOf<Int?>(null) }
     var lastRunFile by rememberSaveable { mutableStateOf<String?>(null) }
     var isCompilerDiagnostics by rememberSaveable { mutableStateOf(false) }
     var expandedDiagnostic by remember(output) { mutableStateOf<Int?>(null) }
     var showCompilerDetails by remember(output) { mutableStateOf(false) }
-    val sourceBytes = source.toByteArray(StandardCharsets.UTF_8).size
+    val sourceBytes = remember(source) { source.toByteArray(StandardCharsets.UTF_8).size }
     val isStale = lastRunFingerprint != null &&
         (lastRunFingerprint != source.hashCode() || activeFile != lastRunFile)
     val diagnosticSummaries = remember(output, isCompilerDiagnostics) {
@@ -214,7 +216,7 @@ fun SelfHostedCompilerPanel(
                     }
                 ) { Text("Settings") }
             }
-            Text(
+            if (!compact) Text(
                 "The server compiles one dependency-free Rust file. Ferrum Forge receives WASI bytecode and runs it locally; the server never executes learner programs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -241,7 +243,7 @@ fun SelfHostedCompilerPanel(
                 // Expanded advice shares one bounded, accessible viewport with raw compiler output.
                 // Keep the compiler buttons and shell input reachable on compact displays.
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                    Modifier.fillMaxWidth().heightIn(max = if (compact) 116.dp else 220.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     if (diagnosticSummaries.isNotEmpty()) {
