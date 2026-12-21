@@ -6,7 +6,7 @@
 
 Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 113-lesson offline-first academy, 22 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
-> **Stable: [Ascendancy v1.2.1](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/tag/v1.2.1).** The Teaching Forge changes below are development work, not a signed release.
+> **Teaching Forge v1.2.2** · [Release notes](docs/releases/v1.2.2.md) · [Signed downloads](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/latest).
 
 ## What works
 
@@ -20,7 +20,7 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
 - Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
-- 20 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
+- 22 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
 - A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It can explain user-selected excerpts through curated rules, is not generative AI, and does not modify code.
 - Dark and light palettes and separate navigation for Academy, Forge, Projects, Shell, Library, and Bellatrix.
 - No analytics or advertising. The network permission is used for an explicitly configured compile request; course work and editing remain offline.
