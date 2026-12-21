@@ -234,12 +234,18 @@ class MainActivityUiTest {
             composeRule.onNodeWithText("New file").performScrollTo().performClick()
             composeRule.onNodeWithText("Relative file path").performTextInput("src/notes.rs")
             composeRule.onNodeWithText("Create").performClick()
+            val newFileTab = composeRule.onNodeWithContentDescription("Open tab src/notes.rs")
+            val sourceEditor = composeRule.onNodeWithText("Write Rust source")
+            // Creating the file publishes its tab before the async file read makes it editable.
+            // Do not send input to the previous read-only buffer during that transition.
             composeRule.waitUntil(timeoutMillis = 10_000) {
-                addedFile.isFile && composeRule.onAllNodesWithContentDescription("Open tab src/notes.rs")
-                    .fetchSemanticsNodes().isNotEmpty()
+                addedFile.isFile && runCatching {
+                    newFileTab.fetchSemanticsNode().config[SemanticsProperties.Selected] &&
+                        sourceEditor.fetchSemanticsNode().config.contains(SemanticsActions.SetText)
+                }.getOrDefault(false)
             }
-
-            composeRule.onNodeWithText("Write Rust source").performScrollTo().performTextReplacement(addedSource)
+            newFileTab.assertIsSelected()
+            sourceEditor.performScrollTo().performTextReplacement(addedSource)
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 addedFile.isFile && addedFile.readText() == addedSource
             }
