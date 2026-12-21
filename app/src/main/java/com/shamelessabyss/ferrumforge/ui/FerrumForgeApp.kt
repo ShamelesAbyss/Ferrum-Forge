@@ -189,11 +189,12 @@ private enum class ForgeRoute(val label: String, val marker: String) {
 }
 
 @Composable
-fun FerrumForgeApp(context: Context) {
+internal fun FerrumForgeApp(context: Context, shellDrafts: ShellWorkspaceDrafts) {
     var darkTheme by rememberSaveable { mutableStateOf(true) }
     ForgeTheme(darkTheme = darkTheme) {
         ForgeMainContent(
             context = context,
+            shellDrafts = shellDrafts,
             darkTheme = darkTheme,
             onToggleTheme = { darkTheme = !darkTheme }
         )
@@ -202,7 +203,7 @@ fun FerrumForgeApp(context: Context) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme: () -> Unit) {
+private fun ForgeMainContent(context: Context, shellDrafts: ShellWorkspaceDrafts, darkTheme: Boolean, onToggleTheme: () -> Unit) {
     var route by rememberSaveable { mutableStateOf(ForgeRoute.ACADEMY.name) }
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     var diagnosticJumpLine by rememberSaveable { mutableIntStateOf(0) }
@@ -474,6 +475,7 @@ private fun ForgeMainContent(context: Context, darkTheme: Boolean, onToggleTheme
                         )
                         ForgeRoute.TERMINAL -> TerminalPage(
                             context,
+                            shellDrafts,
                             activeProjectFolder,
                             activeProjectFile,
                             editorText,
@@ -1678,6 +1680,7 @@ private fun ProjectChallengeCard(
 @Composable
 private fun TerminalPage(
     context: Context,
+    shellDrafts: ShellWorkspaceDrafts,
     projectFolder: String?,
     activeProjectFile: String,
     editorText: String,
@@ -1687,10 +1690,13 @@ private fun TerminalPage(
         listSaver<List<String>, String>(save = { it }, restore = { it })
     }
     var workingDirectory by rememberSaveable(projectFolder) { mutableStateOf("") }
-    var commandInput by remember(projectFolder) { mutableStateOf("") }
+    var commandInput by remember(shellDrafts, projectFolder) { mutableStateOf(shellDrafts.input(projectFolder)) }
     var commandHistory by rememberSaveable(projectFolder, stateSaver = stringListSaver) { mutableStateOf(emptyList()) }
     var historyIndex by rememberSaveable(projectFolder) { mutableIntStateOf(0) }
-    var draftBeforeHistory by remember(projectFolder) { mutableStateOf("") }
+
+    fun updateInput(value: String) {
+        commandInput = shellDrafts.setInput(projectFolder, value)
+    }
     // Keep only small, static help/status responses across activity recreation.
     // Full terminal output may contain app-private source and stays in memory.
     var savedHelp by rememberSaveable(projectFolder, stateSaver = stringListSaver) {
@@ -1728,8 +1734,8 @@ private fun TerminalPage(
             finishShellCommand(sourceLine, "! Use one line and close any quoted path before running.")
             return
         }
-        commandInput = ""
-        draftBeforeHistory = ""
+        updateInput("")
+        shellDrafts.setBeforeHistory(projectFolder, "")
         if (commandHistory.lastOrNull() != sourceLine) commandHistory = (commandHistory + sourceLine).takeLast(50)
         historyIndex = commandHistory.size
         val name = tokens.firstOrNull()?.lowercase().orEmpty()
@@ -1848,7 +1854,7 @@ This is a local project browser, not an OS shell. Compile & run above is separat
                 }
                 Card(Modifier.weight(1f).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp).testTag("shell-transcript"),
                         state = outputScroll,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
                     ) {
@@ -1871,7 +1877,7 @@ This is a local project browser, not an OS shell. Compile & run above is separat
                 OutlinedTextField(
                     value = commandInput,
                     onValueChange = {
-                        commandInput = it.take(SHELL_MAX_COMMAND)
+                        updateInput(it)
                         historyIndex = commandHistory.size
                     },
                     modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
@@ -1879,19 +1885,21 @@ This is a local project browser, not an OS shell. Compile & run above is separat
                         when (event.key) {
                             Key.DirectionUp -> {
                                 if (commandHistory.isNotEmpty()) {
-                                    if (historyIndex == commandHistory.size) draftBeforeHistory = commandInput
+                                    if (historyIndex == commandHistory.size) {
+                                        shellDrafts.setBeforeHistory(projectFolder, commandInput)
+                                    }
                                     historyIndex = (historyIndex - 1).coerceAtLeast(0)
-                                    commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                                    updateInput(commandHistory.getOrElse(historyIndex) { "" })
                                 }
                                 true
                             }
                             Key.DirectionDown -> {
                                 if (historyIndex < commandHistory.lastIndex) {
                                     historyIndex += 1
-                                    commandInput = commandHistory.getOrElse(historyIndex) { "" }
+                                    updateInput(commandHistory.getOrElse(historyIndex) { "" })
                                 } else {
                                     historyIndex = commandHistory.size
-                                    commandInput = draftBeforeHistory
+                                    updateInput(shellDrafts.beforeHistory(projectFolder))
                                 }
                                 true
                             }

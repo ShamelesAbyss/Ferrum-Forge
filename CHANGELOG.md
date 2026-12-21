@@ -2,6 +2,13 @@
 
 All notable changes are documented here.
 
+## 1.2.4 — Field Notes
+
+- Add Fog Tile, a short interactive exercise on disjoint field borrows and whole-receiver borrowing.
+- Restore the Shell command you were typing after Activity recreation, without saving its output.
+
+See the [Field Notes](docs/releases/v1.2.4.md).
+
 ## 1.2.3 — Workshop Signal
 
 - Add Forge Queue, an editable Rust workshop with dependency and cycle tests.

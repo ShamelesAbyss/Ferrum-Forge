@@ -123,6 +123,7 @@ internal fun RecallLabCard() {
                         OutlinedButton(onClick = { start(intArrayOf()) }) { Text("Choose another set") }
                     }
                     else -> {
+                        FogTileLabPrompt()
                         OutlinedButton(onClick = { start(RecallLab.cards.indices.toList().toIntArray()) }) {
                             Text("Mixed set · ${RecallLab.cards.size} cards")
                         }

@@ -6,7 +6,7 @@
 
 Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 113-lesson offline-first academy, 23 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
-> **Workshop Signal v1.2.3** · [Release notes](docs/releases/v1.2.3.md) · [Signed downloads](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/latest).
+> **Field Notes v1.2.4** · [Release notes](docs/releases/v1.2.4.md) · [Latest signed download](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/latest).
 
 ## What works
 
