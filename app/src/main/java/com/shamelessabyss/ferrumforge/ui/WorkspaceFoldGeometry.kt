@@ -25,3 +25,20 @@ internal fun calculateWorkspaceFold(
     if (before <= 0 || afterStart >= workspaceSizePx) return null
     return WorkspaceFoldSplit(before, afterStart - before, workspaceSizePx - afterStart)
 }
+
+/** Short, wide phone windows are not roomy enough for persistent sidebars. */
+internal fun rootCanShowSidebars(heightDp: Float): Boolean = heightDp >= 480f
+
+/** Compact panes need a usable content area after the 48 dp resize handle and heading. */
+internal fun workspaceUsesSinglePanel(heightDp: Float): Boolean = heightDp < 440f
+
+internal fun workspaceTerminalHeight(
+    heightDp: Float,
+    requestedFraction: Float,
+    expanded: Boolean
+): Float {
+    if (!heightDp.isFinite() || heightDp <= 0f) return 0f
+    val fraction = if (requestedFraction.isFinite()) requestedFraction else 0.28f
+    val maxHeight = (heightDp * if (expanded) 0.52f else 0.42f).coerceAtMost(360f)
+    return (heightDp * fraction).coerceIn(minOf(148f, maxHeight), maxHeight)
+}

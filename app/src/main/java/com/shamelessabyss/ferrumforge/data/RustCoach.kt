@@ -18,6 +18,21 @@ object RustCoach {
     private data class Tip(val title: String, val explanation: String, val nextStep: String)
 
     private val tips = mapOf(
+        "E0004" to Tip(
+            "Match does not cover every case",
+            "A match must handle every possible value. The compiler names a pattern that can still reach this match.",
+            "Write an explicit arm for one missing case. For an Option or Result, decide what absence or failure means here before adding a wildcard."
+        ),
+        "E0005" to Tip(
+            "Binding pattern can fail to match",
+            "A plain let pattern must match every possible value. A pattern such as Some(value) skips None, so it cannot be used alone in this binding.",
+            "Use match or if let to handle both outcomes, or use let-else with an early return when the unmatched case should stop this function."
+        ),
+        "E0061" to Tip(
+            "Wrong number of arguments",
+            "The call supplied a different number of arguments from the function or method signature.",
+            "Open the signature and match each argument to its parameter in order. In a method call, the value before the dot already supplies self."
+        ),
         "E0106" to Tip(
             "Missing lifetime specifier",
             "Rust cannot tell which input the returned reference borrows from, or how long a stored reference must live.",
@@ -38,6 +53,11 @@ object RustCoach {
             "This is a mismatched-types diagnostic: Rust expected one type and found another.",
             "Compare the expected and found types at the marked expression, then trace where the expected type is required. Convert only when the conversion preserves the meaning."
         ),
+        "E0369" to Tip(
+            "Operator not supported for these types",
+            "The operator has no applicable implementation for the operand types reported by rustc.",
+            "Write down both operand types and decide what the operation means. For concatenation, check whether you have owned String values or borrowed &str values before changing either operand."
+        ),
         "E0381" to Tip(
             "Possibly uninitialized binding",
             "A path to this read can reach the binding before it has a value.",
@@ -47,6 +67,11 @@ object RustCoach {
             "Use after move",
             "A non-Copy value has one owner. This move transferred ownership away from the original binding.",
             "Find the earlier move in rustc's notes. If the receiving operation only reads the value, let it take a reference instead of taking ownership."
+        ),
+        "E0384" to Tip(
+            "Cannot reassign this binding",
+            "The binding is immutable, so assigning a second value to it is not permitted.",
+            "If this is one evolving value, declare the original binding with let mut. If the next value is a new stage with a different meaning or type, consider a new binding instead."
         ),
         "E0412" to Tip(
             "Type not in scope",
@@ -63,6 +88,16 @@ object RustCoach {
             "Two exclusive borrows of the same value overlap while still needed.",
             "Finish using the first borrow before taking the second. For two disjoint slice regions, consider split_at_mut rather than taking two indexed borrows."
         ),
+        "E0505" to Tip(
+            "Cannot move a value while it is borrowed",
+            "This operation would transfer ownership before a reference to the value is finished.",
+            "Ask whether the receiving function really needs to own the value. If it does, finish using references to the value before transferring it."
+        ),
+        "E0506" to Tip(
+            "Cannot assign while a value is borrowed",
+            "This assignment would replace a value while a reference to it is still needed.",
+            "Find the last use of the reference. Move the replacement after that use, or copy out only the small independent data that needs to survive."
+        ),
         "E0502" to Tip(
             "Shared and mutable borrow overlap",
             "Rust prevents overlapping access through a shared and an exclusive borrow of the same value.",
@@ -72,6 +107,11 @@ object RustCoach {
             "Returning a reference to local data",
             "The referenced value is created inside the function and drops when the function returns.",
             "Return an owned value, or return a reference that actually points into an input. A lifetime annotation alone will not keep a local value alive."
+        ),
+        "E0594" to Tip(
+            "Cannot write through this access",
+            "The reported assignment target does not offer writable access at this point.",
+            "Find the owner and inspect the access path, especially an & parameter or a dereference. If editing is part of the API, pass exclusive &mut access from the owner."
         ),
         "E0596" to Tip(
             "Cannot borrow as mutable",
@@ -93,6 +133,16 @@ object RustCoach {
             "A Rust executable needs a main function at the crate root.",
             "For a runnable Forge snippet, check that fn main() is at the top level. If you intended a library, use a library build instead."
         ),
+        "E0608" to Tip(
+            "This value cannot be indexed that way",
+            "Rust cannot use bracket indexing on the receiver with the index type shown.",
+            "Inspect the receiver type. If it is Option<Vec<T>>, handle None first. Then use get on the Vec inside Some to handle an out-of-range index explicitly."
+        ),
+        "E0624" to Tip(
+            "Associated item is private",
+            "The item exists but this code is outside the scope that can access it.",
+            "Look for an existing public method or constructor first. If you own the module, expose only the operation the caller needs rather than making its implementation public."
+        ),
         "E0716" to Tip(
             "Temporary dropped while borrowed",
             "The expression creates a temporary owner that is dropped while its borrow is still needed.",
@@ -100,6 +150,35 @@ object RustCoach {
 
         )
     )
+    private val optionInResult = Tip(
+        "Option cannot supply this Result error",
+        "Here, ? would need to return a Result error for None, but Option does not carry one.",
+        "Give absence a meaning here: use ok_or or ok_or_else with the error this function should return, or match None if absence is part of normal control flow."
+    )
+    private val resultInOption = Tip(
+        "Result error cannot propagate into Option",
+        "Here, ? could return an error from the inner Result, but the enclosing Option cannot carry that error.",
+        "If the caller needs the error, consider returning a compatible Result. If losing the error is intentional, use ok() or match Err explicitly."
+    )
+    private val incompatibleError = Tip(
+        "The error types do not convert",
+        "Here, ? needs to turn the inner error into the enclosing Result's error type. Rust found no conversion.",
+        "Compare the two error types in rustc's notes. Use map_err for a deliberate translation at this boundary, or implement From only if the same conversion belongs everywhere."
+    )
+    private val unsupportedQuestionMarkReturn = Tip(
+        "The enclosing return type cannot use ?",
+        "The ? operator can return early. Rust says the enclosing function or closure cannot return the failure produced here.",
+        "Check the enclosing return type, not just the expression before ?. Return a compatible Result or Option when failure should propagate; otherwise handle the case with match."
+    )
+    // Refine this broad trait-bound code only for known rustc diagnostic headers.
+    private fun questionMarkTip(message: String): Tip? = when {
+        message.startsWith("the `?` operator can only be used on `Option`s, not `Result`s", ignoreCase = true) -> resultInOption
+        message.startsWith("the `?` operator can only be used on `Result`s, not `Option`s", ignoreCase = true) -> optionInResult
+        message.startsWith("`?` couldn't convert the error", ignoreCase = true) -> incompatibleError
+        message.startsWith("the `?` operator can only be used in a", ignoreCase = true) -> unsupportedQuestionMarkReturn
+        else -> null
+    }
+
     private val missingSemicolon = Tip(
         "Expected a semicolon",
         "Rust reached the next token before the preceding statement was complete.",
@@ -130,6 +209,7 @@ object RustCoach {
     fun forDiagnostic(code: String?, message: String, sourceLine: Int? = null): Guidance {
         val normalized = code?.trim()?.takeIf(exactCode::matches)?.uppercase()
         val tip = when {
+            normalized == "E0277" -> questionMarkTip(message.trimStart()) ?: tips[normalized]
             normalized != null -> tips[normalized]
             message.startsWith("expected `;`", ignoreCase = true) -> missingSemicolon
             message.startsWith("this file contains an unclosed delimiter", ignoreCase = true) ||

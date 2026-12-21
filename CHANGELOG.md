@@ -2,6 +2,22 @@
 
 All notable changes are documented here.
 
+## 1.2.2 — Teaching Forge
+
+- Add the Repair Bench, Reasoning and Recall Labs, and two editable Cargo workshops.
+- Improve editor navigation, compiler guidance, and the local terminal.
+- Prioritize the active workspace on compact and foldable layouts.
+
+See the [Teaching Forge release notes](docs/releases/v1.2.2.md).
+
+## 1.2.1 — Ascendancy
+
+See the [Ascendancy update notes](docs/releases/v1.2.1.md).
+
+## 1.2.0 — Ascendancy
+
+See the [Ascendancy release notes](docs/releases/v1.2.0.md).
+
 ## 1.1.0 — Quicksilver
 
 - Add six Rust Academy lessons, a local missed-quiz review queue, and a multi-file workshop.

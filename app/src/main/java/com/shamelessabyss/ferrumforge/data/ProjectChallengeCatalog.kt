@@ -153,6 +153,20 @@ object ProjectChallengeCatalog {
             listOf("Model products, basket lines, and a small set of explicit discount rules.", "Validate requested quantities and calculate totals in integer cents.", "Produce a receipt with line totals, discounts, and final amount due."),
             listOf("A failed order leaves stock unchanged.", "A discount cannot reduce a line below zero.", "The receipt total equals the sum of its displayed lines and discounts."),
             listOf("structs", "enums", "Result", "transactional updates")
+        ),
+        ProjectChallenge(
+            "rail-dispatch", "Rail Dispatch", "Builder", 90,
+            "Build a six-platform station board that replays borrowed commands, owns train IDs, and never loses a train when refusing a move.",
+            listOf("Represent arrival, move and departure as separate enum variants.", "Validate the whole command before changing platform occupancy.", "Return a deterministic snapshot by train identifier."),
+            listOf("An occupied target rejects a move without releasing its original platform.", "Replaying the same commands produces the same sorted snapshot.", "An existing train remains registered after its original name string is dropped."),
+            listOf("ownership", "borrowed commands", "BTreeMap", "state invariants")
+        ),
+        ProjectChallenge(
+            "tide-alert", "Tide Alert", "Advanced", 105,
+            "Process a fictional station’s stream of water-height measurements and report trustworthy alarm transitions without hiding malformed input.",
+            listOf("Parse and validate minute and depth without reading the whole input.", "Track the original line number on each rejected record.", "Use separate alarm thresholds for opening and clearing."),
+            listOf("An invalid reading does not advance the last accepted timestamp.", "The alarm does not flip inside the gap between thresholds.", "Input I/O failures are not counted as rejected measurements."),
+            listOf("BufRead", "Result", "Option", "callbacks", "hysteresis")
         )
     )
 }

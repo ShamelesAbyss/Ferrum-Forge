@@ -82,6 +82,65 @@ class RustCoachTest {
         assertTrue(RustCoach.explainSelection("// fn not_a_function()").contains("No supported Rust construct"))
     }
 
+
+    @Test
+    fun questionMarkExplainsOptionInResultFromCompilerHeader() {
+        val output = "error[E0277]: the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`\n --> src/main.rs:8:31"
+        val guidance = RustCoach.pastedDiagnostics(output).single()
+        assertEquals("E0277", guidance.code)
+        assertEquals(8, guidance.sourceLine)
+        assertTrue(guidance.nextStep.contains("ok_or_else"))
+    }
+
+    @Test
+    fun questionMarkDistinguishesReturningOptionAndConvertingResultErrors() {
+        val option = RustCoach.forDiagnostic(
+            "E0277", "the `?` operator can only be used on `Option`s, not `Result`s, in a function that returns `Option`"
+        )
+        val result = RustCoach.forDiagnostic(
+            "E0277", "`?` couldn't convert the error to `ReportError`"
+        )
+        assertTrue(option.nextStep.contains("If losing the error is intentional"))
+        assertTrue(result.nextStep.contains("map_err"))
+        assertFalse(result.nextStep.contains("ok_or"))
+    }
+
+    @Test
+    fun questionMarkUnitReturnDoesNotTurnAllTraitErrorsIntoPropagationErrors() {
+        val unit = RustCoach.forDiagnostic(
+            "E0277", "the `?` operator can only be used in a function that returns `Result` or `Option`"
+        )
+        assertTrue(unit.nextStep.contains("otherwise handle the case with match"))
+        assertEquals("Trait bound not satisfied", RustCoach.forDiagnostic(
+            "E0277", "`Widget` doesn't implement `Debug`; suggestion includes ?"
+        ).title)
+        assertEquals("Mismatched types", RustCoach.forDiagnostic(
+            "E0308", "`?` couldn't convert the error"
+        ).title)
+    }
+
+    @Test
+    fun newCuratedCodesExplainCompilerErrorsWithoutSourceOrGuesswork() {
+        val steps = mapOf(
+            "E0004" to "explicit arm",
+            "E0005" to "let-else",
+            "E0061" to "supplies self",
+            "E0369" to "operand types",
+            "E0384" to "let mut",
+            "E0505" to "finish using references",
+            "E0506" to "last use",
+            "E0594" to "exclusive &mut",
+            "E0608" to "handle None first",
+            "E0624" to "public method"
+        )
+        for ((code, text) in steps) {
+            val guidance = RustCoach.forDiagnostic(code, "", 21)
+            assertEquals(code, guidance.code)
+            assertEquals(21, guidance.sourceLine)
+            assertTrue("$code should explain $text", guidance.nextStep.contains(text))
+        }
+    }
+
     private fun fixture(name: String): String =
         requireNotNull(javaClass.getResource("/rustc/$name.txt")).readText()
 }

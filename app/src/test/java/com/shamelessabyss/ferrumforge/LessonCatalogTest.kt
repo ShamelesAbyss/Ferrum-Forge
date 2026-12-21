@@ -8,14 +8,14 @@ import org.junit.Test
 
 class LessonCatalogTest {
     @Test
-    fun curriculumContainsAtLeastOneHundredLessonsAcrossTenStages() {
+    fun curriculumContainsAtLeastOneHundredLessonsAcrossElevenStages() {
         val lessons = LessonCatalog.lessons
         val chapters = lessons.map { it.chapter }.distinct()
 
         assertTrue("Expected at least 100 authored lessons", lessons.size >= 100)
-        assertEquals("Expected ten ordered learning stages", 10, chapters.size)
+        assertEquals("Expected eleven ordered learning stages", 11, chapters.size)
         assertTrue(chapters.first().startsWith("Stage I ·"))
-        assertTrue(chapters.last().startsWith("Stage X ·"))
+        assertTrue(chapters.last().startsWith("Stage XI ·"))
     }
 
     @Test

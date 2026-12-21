@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +89,8 @@ fun AdaptiveWorkspace(
     lessonInstructions: @Composable () -> Unit = {},
     lessonCoding: @Composable () -> Unit = {},
     shortcutToolbar: @Composable () -> Unit = {},
-    compactBottomNavigation: Boolean = true
+    compactBottomNavigation: Boolean = true,
+    editorRevealRequest: Int = 0
 ) {
     var selectedSectionName by rememberSaveable { mutableStateOf(WorkspaceSection.EDITOR.name) }
     var terminalVisible by rememberSaveable { mutableStateOf(false) }
@@ -95,6 +99,13 @@ fun AdaptiveWorkspace(
     var projectTreeFraction by rememberSaveable { mutableFloatStateOf(0.18f) }
     var bellatrixFraction by rememberSaveable { mutableFloatStateOf(0.22f) }
     var lessonInstructionsFraction by rememberSaveable { mutableFloatStateOf(0.43f) }
+    LaunchedEffect(editorRevealRequest) {
+        if (editorRevealRequest > 0) {
+            selectedSectionName = WorkspaceSection.EDITOR.name
+            terminalVisible = false
+            bellatrixVisible = false
+        }
+    }
     val selectedSection = WorkspaceSection.entries.firstOrNull { it.name == selectedSectionName }
         ?: WorkspaceSection.EDITOR
     val context = LocalContext.current
@@ -111,13 +122,12 @@ fun AdaptiveWorkspace(
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val verticalFold = separatingFold?.orientation == FoldingFeature.Orientation.VERTICAL
         val horizontalFold = separatingFold?.orientation == FoldingFeature.Orientation.HORIZONTAL
-        val isExpanded = maxWidth >= 760.dp || (verticalFold && maxWidth >= 640.dp)
-        val rootHeight = maxHeight
+        val isExpanded = (maxWidth >= 760.dp && rootCanShowSidebars(maxHeight.value)) ||
+            (verticalFold && maxWidth >= 640.dp)
         val projectTreeWidth = (maxWidth * projectTreeFraction).coerceIn(144.dp, 280.dp)
         val bellatrixWidth = (maxWidth * bellatrixFraction).coerceIn(160.dp, 320.dp)
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
-        val heightPx = with(density) { rootHeight.toPx().coerceAtLeast(1f) }
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -151,6 +161,8 @@ fun AdaptiveWorkspace(
                 Modifier
                     .fillMaxSize()
                     .padding(scaffoldPadding)
+                    .consumeWindowInsets(scaffoldPadding)
+                    .imePadding()
             ) {
                 WorkspaceHeader(
                     expanded = isExpanded,
@@ -162,6 +174,7 @@ fun AdaptiveWorkspace(
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
                     workspaceOrigin = it.positionInWindow()
                 }) {
+                    val heightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
                     val split = workspaceOrigin?.let { origin ->
                         separatingFold?.bounds?.let { hinge ->
                             calculateWorkspaceFold(
@@ -224,9 +237,7 @@ fun AdaptiveWorkspace(
                             bellatrixVisible = bellatrixVisible,
                             onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
                             hingeGutter = 0.dp,
-                            terminalHeight = (rootHeight * terminalHeightFraction)
-                                .coerceAtMost(rootHeight * 0.48f)
-                                .coerceAtLeast(72.dp),
+                            terminalHeight = workspaceTerminalHeight(maxHeight.value, terminalHeightFraction, expanded = true).dp,
                             workspaceWidthPx = widthPx,
                             onTerminalDrag = { deltaY ->
                                 terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
@@ -259,9 +270,8 @@ fun AdaptiveWorkspace(
                             onToggleTerminal = { terminalVisible = !terminalVisible },
                             bellatrixVisible = bellatrixVisible,
                             onToggleBellatrix = { bellatrixVisible = !bellatrixVisible },
-                            terminalHeight = (rootHeight * terminalHeightFraction)
-                                .coerceAtMost(rootHeight * 0.25f)
-                                .coerceAtLeast(64.dp),
+                            terminalHeight = workspaceTerminalHeight(maxHeight.value, terminalHeightFraction, expanded = false).dp,
+                            useSinglePanel = workspaceUsesSinglePanel(maxHeight.value),
                             onTerminalDrag = { deltaY ->
                                 terminalHeightFraction = (terminalHeightFraction - deltaY / heightPx)
                                     .coerceIn(0.14f, 0.52f)
@@ -380,7 +390,6 @@ private fun ExpandedWorkspaceBody(
             if (terminalVisible) {
                 TerminalPanel(
                     terminal = terminal,
-                    expanded = true,
                     onToggle = onToggleTerminal,
                     panelHeight = terminalHeight,
                     onDrag = onTerminalDrag,
@@ -390,24 +399,31 @@ private fun ExpandedWorkspaceBody(
                 CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
             }
         }
-        if (hingeGutter > 0.dp) {
-            Spacer(Modifier.width(hingeGutter))
+        if (bellatrixVisible) {
+            if (hingeGutter > 0.dp) {
+                Spacer(Modifier.width(hingeGutter))
+            } else {
+                VerticalPaneResizeHandle(
+                    description = "Adjust Bellatrix panel width",
+                    workspaceWidthPx = workspaceWidthPx,
+                    onDrag = onBellatrixResize,
+                    onAdjust = { delta -> onBellatrixResize(-delta) }
+                )
+            }
+            WorkspacePane(
+                title = "BELLATRIX",
+                modifier = Modifier.width(bellatrixWidth).fillMaxHeight(),
+                contentDescription = "Bellatrix assistant panel",
+                onToggle = onToggleBellatrix
+            ) { bellatrix() }
         } else {
-            VerticalPaneResizeHandle(
-                description = "Adjust Bellatrix panel width",
-                workspaceWidthPx = workspaceWidthPx,
-                onDrag = onBellatrixResize,
-                onAdjust = { delta -> onBellatrixResize(-delta) }
-            )
-        }
-        WorkspacePane(
-            title = "BELLATRIX",
-            modifier = Modifier.width(bellatrixWidth).fillMaxHeight(),
-            contentDescription = "Bellatrix assistant panel",
-            expanded = bellatrixVisible,
-            onToggle = onToggleBellatrix
-        ) {
-            if (bellatrixVisible) bellatrix()
+            // Keep a labeled control, not a full empty assistant sidebar.
+            TextButton(
+                onClick = onToggleBellatrix,
+                modifier = Modifier.width(96.dp).semantics {
+                    contentDescription = "Expand BELLATRIX panel"
+                }
+            ) { Text("Bellatrix") }
         }
     }
 }
@@ -426,30 +442,42 @@ private fun CompactWorkspaceBody(
     bellatrixVisible: Boolean,
     onToggleBellatrix: () -> Unit,
     terminalHeight: Dp,
+    useSinglePanel: Boolean,
     onTerminalDrag: (Float) -> Unit,
     onAdjustTerminalHeight: (Float) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
         if (selectedSection == WorkspaceSection.EDITOR) {
-            ShortcutToolbar(shortcutToolbar)
-            Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+            // Keep the terminal in the same composition when the keyboard changes height.
+            // Only its size and companion panes change; an active compiler request is not restarted.
+            val terminalTakesSpace = useSinglePanel && terminalVisible
+            val guideTakesSpace = useSinglePanel && !terminalVisible && bellatrixVisible
+            if (!terminalTakesSpace && !guideTakesSpace) {
+                ShortcutToolbar(shortcutToolbar)
+                Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
+            }
             if (terminalVisible) {
                 TerminalPanel(
                     terminal = terminal,
-                    expanded = false,
                     onToggle = onToggleTerminal,
                     panelHeight = terminalHeight,
                     onDrag = onTerminalDrag,
-                    onAdjustHeight = onAdjustTerminalHeight
+                    onAdjustHeight = onAdjustTerminalHeight,
+                    modifier = if (terminalTakesSpace) Modifier.weight(1f) else Modifier,
+                    showResize = !terminalTakesSpace
                 )
-            } else {
+            } else if (!guideTakesSpace) {
                 CollapsedPanelButton("Terminal", "Show terminal panel", onToggleTerminal)
             }
-            CompactBellatrixPanel(
-                bellatrix = bellatrix,
-                expanded = bellatrixVisible,
-                onToggle = onToggleBellatrix
-            )
+            if (!terminalTakesSpace) {
+                CompactBellatrixPanel(
+                    bellatrix = bellatrix,
+                    expanded = bellatrixVisible,
+                    onToggle = onToggleBellatrix,
+                    modifier = if (guideTakesSpace) Modifier.weight(1f) else Modifier,
+                    fullHeight = guideTakesSpace
+                )
+            }
         } else {
             LessonCompact(instructions = lessonInstructions, coding = lessonCoding)
         }
@@ -482,21 +510,22 @@ private fun WorkspacePane(
 @Composable
 private fun TerminalPanel(
     terminal: @Composable () -> Unit,
-    expanded: Boolean,
     onToggle: () -> Unit,
     panelHeight: Dp,
     onDrag: (Float) -> Unit,
-    onAdjustHeight: (Float) -> Unit
+    onAdjustHeight: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    showResize: Boolean = true
 ) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .height(panelHeight.coerceAtMost(360.dp))
+            .then(if (showResize) Modifier.height(panelHeight) else Modifier)
             .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        TerminalResizeHandle(onDrag = onDrag, onAdjustHeight = onAdjustHeight)
-        PanelHeading("TERMINAL", expanded, onToggle)
+        if (showResize) TerminalResizeHandle(onDrag = onDrag, onAdjustHeight = onAdjustHeight)
+        PanelHeading("TERMINAL", true, onToggle)
         Divider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth().padding(10.dp)) { terminal() }
     }
@@ -587,12 +616,14 @@ private fun VerticalPaneResizeHandle(
 private fun CompactBellatrixPanel(
     bellatrix: @Composable () -> Unit,
     expanded: Boolean,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    fullHeight: Boolean = false
 ) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .heightIn(max = if (expanded) 160.dp else 48.dp)
+            .then(if (fullHeight) Modifier else Modifier.heightIn(max = if (expanded) 160.dp else 48.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {
@@ -613,7 +644,7 @@ private fun CollapsedPanelButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 48.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(10.dp)
     ) {
