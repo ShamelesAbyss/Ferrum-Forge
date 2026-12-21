@@ -17,7 +17,8 @@ internal object AcademyStarter {
     private val templates = mapOf(
         CHALLENGE_ID to Template("stockroom", listOf("Cargo.toml", "README.md", "src/inventory.rs", "src/main.rs")),
         "rail-dispatch" to Template("rail-dispatch", projectPaths),
-        "tide-alert" to Template("tide-alert", projectPaths)
+        "tide-alert" to Template("tide-alert", projectPaths),
+        "forge-queue" to Template("forge-queue", projectPaths)
     )
 
     fun hasStarter(challengeId: String): Boolean = challengeId in templates

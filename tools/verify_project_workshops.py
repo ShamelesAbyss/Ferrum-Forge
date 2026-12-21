@@ -14,6 +14,9 @@ FIXTURES = {
     "tide-alert": ("checkpoint 1", "0,115\n1,120\nwrong,20\n2,112\n3,100\n",
                    "4 accepted, 1 rejected, peak=Some(120), alert_open=false",
                    "cleared at minute 3", "line 3: Minute"),
+    "forge-queue": ("implement the build planner", None,
+                    "Build order: assets -> types -> core -> render -> test",
+                    "types -> core", None),
 }
 
 

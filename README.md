@@ -4,9 +4,9 @@
 
 **Learn. Write. Practice. Create.**
 
-Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 113-lesson offline-first academy, 22 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
+Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with a 113-lesson offline-first academy, 23 guided project challenges, Room-backed project metadata and challenge progress, app-private Cargo projects with user-selected ZIP import/export, a draft editor, an offline rule-based Bellatrix companion, and a custom cat mascot named Bellatrix.
 
-> **Teaching Forge v1.2.2** · [Release notes](docs/releases/v1.2.2.md) · [Signed downloads](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/latest).
+> **Workshop Signal v1.2.3** · [Release notes](docs/releases/v1.2.3.md) · [Signed downloads](https://github.com/ShamelesAbyss/Ferrum-Forge/releases/latest).
 
 ## What works
 
@@ -14,13 +14,13 @@ Ferrum Forge is a native Kotlin and Jetpack Compose Rust-learning workspace with
 - 113 authored lessons grouped into eleven stages, with explanations, examples, expected behavior, exercises, hints, quizzes, and local completion tracking.
 - A local Review queue for missed quizzes, a multi-file Stockroom Cargo workshop, and a simplified interactive ownership-transfer diagram, labeled as an educational model rather than runtime memory inspection.
 - **Reasoning and Recall Labs:** predict ownership changes, iterator behavior, and error paths; learn from the result, then retry missed questions offline.
-- **The Repair Bench:** six hands-on lessons from disjoint borrows to atomic updates and regression tests. Practice on full Cargo projects with [Rail Dispatch and Tide Alert](exercises/README.md).
+- **The Repair Bench:** six hands-on lessons from disjoint borrows to atomic updates and regression tests. Practice on full Cargo projects with [Rail Dispatch, Tide Alert, and Forge Queue](exercises/README.md).
 - **Workshop terminal:** quick local file commands, quoted paths and bounded output. Forge has Go to Line on touch and Ctrl+G on keyboards.
 - A multiline Rust draft editor with debounced app-private autosave, lexical-only syntax hints, in-file search, isolated tab undo, limited completions, and an optional offline Bellatrix hint for a selected excerpt. These hints are not compiler diagnostics.
 - Local creation of conventional Cargo project folders containing `Cargo.toml`, `src/main.rs`, and `README.md`; project source can be opened into the editor.
 - User-initiated ZIP project import/export through Android's Storage Access Framework, with traversal, entry-count, and uncompressed-size limits; imports require a top-level `Cargo.toml` and are never executed.
 - Room-backed project metadata, favorite ordering, and challenge-completion marks. Lesson completion remains in DataStore.
-- 22 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
+- 23 offline project briefs with concrete requirements and completion checks. Challenge completion is self-reported; briefs are not compiled or executed projects in this build.
 - A limited offline Bellatrix rules engine for introductory concepts and selected diagnostics. It can explain user-selected excerpts through curated rules, is not generative AI, and does not modify code.
 - Dark and light palettes and separate navigation for Academy, Forge, Projects, Shell, Library, and Bellatrix.
 - No analytics or advertising. The network permission is used for an explicitly configured compile request; course work and editing remain offline.

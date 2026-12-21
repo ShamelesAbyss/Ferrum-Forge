@@ -2,6 +2,14 @@
 
 All notable changes are documented here.
 
+## 1.2.3 — Workshop Signal
+
+- Add Forge Queue, an editable Rust workshop with dependency and cycle tests.
+- Add narrow-screen project file search, accessible tabs, and fresh Recall problems.
+- Explain specific Rust string indexing and formatting diagnostics.
+
+See the [Workshop Signal release notes](docs/releases/v1.2.3.md).
+
 ## 1.2.2 — Teaching Forge
 
 - Add the Repair Bench, Reasoning and Recall Labs, and two editable Cargo workshops.

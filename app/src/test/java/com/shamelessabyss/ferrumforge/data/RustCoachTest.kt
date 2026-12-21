@@ -141,6 +141,36 @@ class RustCoachTest {
         }
     }
 
+    @Test
+    fun indexedStrDistinguishesBytesScalarValuesAndByteRangeBoundaries() {
+        val output = "error[E0277]: the type `str` cannot be indexed by `{integer}`\n --> src/main.rs:2:15"
+        val guidance = RustCoach.pastedDiagnostics(output).single()
+        assertEquals("E0277", guidance.code)
+        assertEquals(2, guidance.sourceLine)
+        assertTrue(guidance.explanation.contains("UTF-8"))
+        assertTrue(guidance.nextStep.contains("as_bytes().get(i)"))
+        assertTrue(guidance.nextStep.contains("chars().nth(i)"))
+        assertTrue(guidance.nextStep.contains("character boundaries"))
+    }
+
+    @Test
+    fun debugAndDisplayHaveDifferentTeachingSteps() {
+        val debug = RustCoach.forDiagnostic("E0277", "`Meter` doesn't implement `Debug`")
+        val display = RustCoach.forDiagnostic("E0277", "`Vec<Meter>` doesn't implement `std::fmt::Display`")
+        assertTrue(debug.nextStep.contains("derive(Debug)"))
+        assertTrue(debug.nextStep.contains("its fields implement"))
+        assertTrue(display.nextStep.contains("user-facing text"))
+        assertTrue(display.nextStep.contains("type implements Debug"))
+        assertFalse(display.nextStep.contains("derive(Display)"))
+    }
+
+    @Test
+    fun formattingLanguageAloneDoesNotOverrideRealTraitBoundGuidance() {
+        val incidental = "`Meter` doesn't implement `Debug`; suggested format is {:?}"
+        assertEquals("Trait bound not satisfied", RustCoach.forDiagnostic("E0277", incidental).title)
+        assertEquals("Mismatched types", RustCoach.forDiagnostic("E0308", "`Meter` doesn't implement `Debug`").title)
+    }
+
     private fun fixture(name: String): String =
         requireNotNull(javaClass.getResource("/rustc/$name.txt")).readText()
 }

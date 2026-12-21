@@ -26,9 +26,9 @@ class AcademyStarterInstrumentedTest {
         assertEquals(original, LocalProjectStore.readProjectText(context, second.folder, "src/inventory.rs"))
     }
 
-    @Test fun bothCapstonesCarryTestsAndCanOpenAsIndependentCopies() = runBlocking {
+    @Test fun capstonesCarryTestsAndCanOpenAsIndependentCopies() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        for ((id, crate) in listOf("rail-dispatch" to "rail_dispatch", "tide-alert" to "tide_alert")) {
+        for ((id, crate) in listOf("rail-dispatch" to "rail_dispatch", "tide-alert" to "tide_alert", "forge-queue" to "forge_queue")) {
             val first = AcademyStarter.createCopy(context, id)
             val second = AcademyStarter.createCopy(context, id)
             assertNotEquals(first.folder, second.folder)

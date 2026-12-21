@@ -8,9 +8,9 @@ class ProjectChallengeCatalogTest {
     @Test
     fun containsUniqueSubstantiveChallengesAndWorkshopStarters() {
         val challenges = ProjectChallengeCatalog.challenges
-        assertEquals(22, challenges.size)
+        assertEquals(23, challenges.size)
         assertEquals(
-            setOf("stockroom-planner", "rail-dispatch", "tide-alert"),
+            setOf("stockroom-planner", "rail-dispatch", "tide-alert", "forge-queue"),
             challenges.map { it.id }.filter(AcademyStarter::hasStarter).toSet()
         )
         assertTrue(!AcademyStarter.hasStarter("../rail-dispatch"))

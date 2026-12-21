@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.shamelessabyss.ferrumforge.data.RecallLab
 import com.shamelessabyss.ferrumforge.data.RecallTopic
+import com.shamelessabyss.ferrumforge.data.TransferLab
 
 @Composable
 internal fun RecallLabCard() {
@@ -35,10 +36,13 @@ internal fun RecallLabCard() {
     var selected by rememberSaveable { mutableIntStateOf(-1) }
     var checked by rememberSaveable { mutableStateOf(false) }
     var missed by rememberSaveable { mutableStateOf(intArrayOf()) }
-    val current = deck.getOrNull(position)?.let(RecallLab.cards::getOrNull)
+    var transferRound by rememberSaveable { mutableStateOf(false) }
+    val bank = if (transferRound) TransferLab.cards else RecallLab.cards
+    val current = deck.getOrNull(position)?.let(bank::getOrNull)
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
-    fun start(indices: IntArray) {
+    fun start(indices: IntArray, transfer: Boolean = false) {
+        transferRound = transfer
         deck = indices
         position = 0
         selected = -1
@@ -56,7 +60,8 @@ internal fun RecallLabCard() {
             if (expanded) {
                 when {
                     current != null -> {
-                        Text("Card ${position + 1} of ${deck.size} · ${current.topic.label}", announce)
+                        val mode = if (transferRound) "Transfer" else "Card"
+                        Text("$mode ${position + 1} of ${deck.size} · ${current.topic.label}", announce)
                         Text(current.prompt)
                         Text(current.code, fontFamily = FontFamily.Monospace)
                         Column(Modifier.selectableGroup()) {
@@ -101,11 +106,19 @@ internal fun RecallLabCard() {
                         OutlinedButton(onClick = { start(intArrayOf()) }) { Text("Choose another set") }
                     }
                     deck.isNotEmpty() -> {
-                        Text("Correct on first check this round: ${deck.size - missed.size} of ${deck.size}.", announce)
+                        val lead = if (transferRound) "Transfer round" else "Correct on first check this round"
+                        Text("$lead: ${deck.size - missed.size} of ${deck.size}.", announce)
                         if (missed.isNotEmpty()) {
-                            OutlinedButton(onClick = { start(missed) }) {
+                            OutlinedButton(onClick = { start(missed, transfer = transferRound) }) {
                                 Text("Retry ${missed.size} missed cards")
                             }
+                        }
+                        if (!transferRound) {
+                            OutlinedButton(onClick = {
+                                val topics = missed.toList().mapNotNull { RecallLab.cards.getOrNull(it)?.topic }
+                                start(TransferLab.indicesFor(topics), transfer = true)
+                            }) { Text("Try a transfer round") }
+                            Text("Four new examples test whether you can use the same ideas in different situations.")
                         }
                         OutlinedButton(onClick = { start(intArrayOf()) }) { Text("Choose another set") }
                     }
