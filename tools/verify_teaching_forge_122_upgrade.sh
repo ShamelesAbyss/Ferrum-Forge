@@ -18,9 +18,9 @@ baseline_signer="$(signer "$baseline")"
 test "$baseline_signer" = "$(signer "signed/$APK_NAME")"
 
 adb install "$baseline"
-python3 tools/verify_ascendancy_progress.py seed
+FERRUM_LESSON_COUNT=107 python3 tools/verify_ascendancy_progress.py seed
 adb install -r "signed/$APK_NAME"
 adb shell dumpsys package com.shamelessabyss.ferrumforge > installed-package.txt
 grep -Eq '^[[:space:]]*versionName=1\.2\.2[[:space:]]*$' installed-package.txt
 grep -Eq '^[[:space:]]*versionCode=6([[:space:]]|$)' installed-package.txt
-python3 tools/verify_ascendancy_progress.py verify
+FERRUM_LESSON_COUNT=113 python3 tools/verify_ascendancy_progress.py verify
