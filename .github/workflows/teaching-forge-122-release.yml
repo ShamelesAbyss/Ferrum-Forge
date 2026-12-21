@@ -1,5 +1,6 @@
 name: Teaching Forge v1.2.2 release
 on:
+  # Qualify the exact merged revision, including changes to emulator test readiness.
   push:
     branches: [main]
     paths:
