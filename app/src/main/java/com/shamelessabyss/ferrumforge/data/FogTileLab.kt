@@ -5,7 +5,9 @@ internal object FogTileLab {
     enum class Misconception(val id: String) {
         ALL_FIELD_BORROWS_OVERLAP("all-field-borrows-overlap"),
         METHOD_BODY_NARROWS_RECEIVER("method-body-narrows-receiver"),
-        FIRST_BORROW_ALREADY_ENDED("first-borrow-already-ended")
+        FIRST_BORROW_ALREADY_ENDED("first-borrow-already-ended"),
+        UNEQUAL_INDICES_PROVE_DISJOINT("unequal-indices-prove-disjoint"),
+        SLICE_ELEMENTS_NEVER_DISJOINT("slice-elements-never-disjoint")
     }
 
     data class Option(val label: String, val feedback: String, val misconception: Misconception? = null)
@@ -32,6 +34,26 @@ internal object FogTileLab {
     const val fieldOnly = "brighten(&mut tile.glow);"
     const val fieldHelper = "fn brighten(glow: &mut u8) { *glow += 1; }"
 
+    val indexedRow = """
+        fn brighten_pair(row: &mut [u8], i: usize, j: usize) {
+            if i == j { return; }
+            let left = &mut row[i];
+            let right = &mut row[j];
+            *left += 1;
+            *right += 1;
+        }
+    """.trimIndent()
+
+    val checkedRow = """
+        fn brighten_pair(row: &mut [u8], i: usize, j: usize) {
+            let Ok([left, right]) = row.get_disjoint_mut([i, j]) else {
+                return; // Repeated or out-of-bounds indices.
+            };
+            *left += 1;
+            *right += 1;
+        }
+    """.trimIndent()
+
     val steps = listOf(
         Step("1. Predict", "Which variant compiles?", listOf(
             Option("Both A and B", "The two operations have different borrow scopes at the call site. A accesses a field; B borrows the receiver.", Misconception.METHOD_BODY_NARROWS_RECEIVER),
@@ -47,7 +69,12 @@ internal object FogTileLab {
             Option("Keep tile.brighten() and make its method body touch only glow.", "The current method already does that. Its &mut self signature still requires exclusive access to the entire receiver.", Misconception.METHOD_BODY_NARROWS_RECEIVER),
             Option("Pass the whole tile to a free helper: brighten(tile).", "Moving the definition out of impl does not make a whole-tile parameter narrower.", Misconception.METHOD_BODY_NARROWS_RECEIVER),
             Option("Give a free helper &mut u8 and call brighten(&mut tile.glow).", "The caller creates an exclusive borrow only of glow. The existing disjoint flag borrow stays valid and can be used afterwards.")
-        ), 2)
+        ), 2),
+        Step("4. Apply to a row", "Does the early i == j check make these simultaneous indexed borrows compile? How would you fix it?", listOf(
+            Option("Yes. The early return proves the two indices are distinct.", "The condition establishes a runtime fact, but separately indexing the slice doesn't let the borrow checker use it as proof that both references are disjoint.", Misconception.UNEQUAL_INDICES_PROVE_DISJOINT),
+            Option("No. Use row.get_disjoint_mut([i, j]) to check and borrow together.", "Separate indexing fails with E0499. The checked API returns both references only for distinct, in-bounds indices; otherwise it returns an error. It is available in Rust 1.86 and newer."),
+            Option("No. You can never hold two mutable references into the same slice.", "Two mutable references are fine when they target disjoint elements. Use a checked API that exposes this guarantee.", Misconception.SLICE_ELEMENTS_NEVER_DISJOINT)
+        ), 1)
     )
 
     fun followUp(answers: List<Int>): String? {
@@ -61,6 +88,10 @@ internal object FogTileLab {
                 "Read the parameter type before the body: &mut Tile covers both fields, but &mut u8 can cover only glow."
             Misconception.FIRST_BORROW_ALREADY_ENDED ->
                 "Mark the last use of flag. Its assignment runs after the middle statement."
+            Misconception.UNEQUAL_INDICES_PROVE_DISJOINT ->
+                "A separate runtime comparison does not change the borrow scope of indexing. Ask the slice for both references together."
+            Misconception.SLICE_ELEMENTS_NEVER_DISJOINT ->
+                "Check the elements, not just their container. One slice can hand out disjoint mutable references."
         }
     }
 }
