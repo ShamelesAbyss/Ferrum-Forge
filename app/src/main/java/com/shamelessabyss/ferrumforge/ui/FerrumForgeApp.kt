@@ -46,6 +46,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1693,10 +1695,26 @@ private fun TerminalPage(
     var commandInput by remember(shellDrafts, projectFolder) { mutableStateOf(shellDrafts.input(projectFolder)) }
     var commandHistory by rememberSaveable(projectFolder, stateSaver = stringListSaver) { mutableStateOf(emptyList()) }
     var historyIndex by rememberSaveable(projectFolder) { mutableIntStateOf(0) }
+    var recentCommandsOpen by remember(projectFolder) { mutableStateOf(false) }
 
     fun updateInput(value: String) {
         commandInput = shellDrafts.setInput(projectFolder, value)
     }
+
+    fun recallCommand(index: Int) {
+        val command = commandHistory.getOrNull(index) ?: return
+        if (historyIndex == commandHistory.size) {
+            shellDrafts.setBeforeHistory(projectFolder, commandInput)
+        }
+        historyIndex = index
+        updateInput(command)
+    }
+
+    fun returnToDraft() {
+        historyIndex = commandHistory.size
+        updateInput(shellDrafts.beforeHistory(projectFolder))
+    }
+
     // Keep only small, static help/status responses across activity recreation.
     // Full terminal output may contain app-private source and stays in memory.
     var savedHelp by rememberSaveable(projectFolder, stateSaver = stringListSaver) {
@@ -1885,21 +1903,15 @@ This is a local project browser, not an OS shell. Compile & run above is separat
                         when (event.key) {
                             Key.DirectionUp -> {
                                 if (commandHistory.isNotEmpty()) {
-                                    if (historyIndex == commandHistory.size) {
-                                        shellDrafts.setBeforeHistory(projectFolder, commandInput)
-                                    }
-                                    historyIndex = (historyIndex - 1).coerceAtLeast(0)
-                                    updateInput(commandHistory.getOrElse(historyIndex) { "" })
+                                    recallCommand((historyIndex - 1).coerceAtLeast(0))
                                 }
                                 true
                             }
                             Key.DirectionDown -> {
                                 if (historyIndex < commandHistory.lastIndex) {
-                                    historyIndex += 1
-                                    updateInput(commandHistory.getOrElse(historyIndex) { "" })
-                                } else {
-                                    historyIndex = commandHistory.size
-                                    updateInput(shellDrafts.beforeHistory(projectFolder))
+                                    recallCommand(historyIndex + 1)
+                                } else if (historyIndex < commandHistory.size) {
+                                    returnToDraft()
                                 }
                                 true
                             }
@@ -1907,6 +1919,43 @@ This is a local project browser, not an OS shell. Compile & run above is separat
                         }
                     },
                     label = { Text("Enter command") },
+                    trailingIcon = if (commandHistory.isEmpty()) null else {
+                        {
+                            Box {
+                                TextButton(
+                                    onClick = { recentCommandsOpen = true },
+                                    enabled = !commandBusy,
+                                    modifier = Modifier.semantics { contentDescription = "Recent Shell commands" }
+                                ) { Text("Recent", style = MaterialTheme.typography.labelMedium) }
+                                DropdownMenu(
+                                    expanded = recentCommandsOpen && !commandBusy,
+                                    onDismissRequest = { recentCommandsOpen = false }
+                                ) {
+                                    if (historyIndex < commandHistory.size) {
+                                        DropdownMenuItem(
+                                            text = { Text("Return to draft") },
+                                            onClick = {
+                                                recentCommandsOpen = false
+                                                returnToDraft()
+                                            }
+                                        )
+                                        HorizontalDivider()
+                                    }
+                                    commandHistory.indices.reversed().take(8).forEach { index ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(commandHistory[index], maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            },
+                                            onClick = {
+                                                recentCommandsOpen = false
+                                                recallCommand(index)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
                     singleLine = true,
                     enabled = !commandBusy,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

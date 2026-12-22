@@ -22,8 +22,8 @@ android {
             if (quicksilverCheckpoint) "Ferrum Forge - Quicksilver Test" else "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.2.4"
+        versionCode = 9
+        versionName = "1.2.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

@@ -58,9 +58,13 @@ internal fun FogTileLabPrompt() {
         }
 
         Text(stage.title, announce, style = MaterialTheme.typography.titleSmall)
-        Text(FogTileLab.setup, fontFamily = FontFamily.Monospace)
-        Text("A: ${FogTileLab.direct}", fontFamily = FontFamily.Monospace)
-        Text("B: ${FogTileLab.receiver}", fontFamily = FontFamily.Monospace)
+        if (stepIndex == FogTileLab.steps.lastIndex) {
+            Text(FogTileLab.indexedRow, fontFamily = FontFamily.Monospace)
+        } else {
+            Text(FogTileLab.setup, fontFamily = FontFamily.Monospace)
+            Text("A: ${FogTileLab.direct}", fontFamily = FontFamily.Monospace)
+            Text("B: ${FogTileLab.receiver}", fontFamily = FontFamily.Monospace)
+        }
         Text(stage.question)
         Column(Modifier.selectableGroup()) {
             stage.options.forEachIndexed { index, option ->
@@ -101,9 +105,12 @@ internal fun FogTileLabPrompt() {
                     }
                 }
             }
-            if (stepIndex == FogTileLab.steps.lastIndex) {
+            if (stepIndex == 2) {
                 Text(FogTileLab.fieldHelper, fontFamily = FontFamily.Monospace)
                 Text(FogTileLab.fieldOnly, fontFamily = FontFamily.Monospace)
+            }
+            if (stepIndex == FogTileLab.steps.lastIndex) {
+                Text(FogTileLab.checkedRow, fontFamily = FontFamily.Monospace)
             }
             OutlinedButton(onClick = {
                 selected = -1

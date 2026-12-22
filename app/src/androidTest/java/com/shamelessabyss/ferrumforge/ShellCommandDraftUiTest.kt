@@ -1,5 +1,6 @@
 package com.shamelessabyss.ferrumforge
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -40,5 +42,24 @@ class ShellCommandDraftUiTest {
             rule.onAllNodes(pwdOutput).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNode(pwdOutput).assertIsDisplayed()
+    }
+    @Test fun touchHistoryRecallsForEditingWithoutRunningAndRestoresDraft() {
+        rule.onNodeWithText("Shell").performClick()
+        rule.onNodeWithText("Enter command").performTextInput("pwd extra")
+        rule.onNodeWithText("Run").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Usage: pwd").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText("Enter command").performTextInput("unfinished draft")
+        rule.onNodeWithContentDescription("Recent Shell commands").assertIsDisplayed().performClick()
+        rule.onNodeWithText("pwd extra").performClick()
+        rule.onNodeWithText("pwd extra").assertIsDisplayed()
+        rule.onAllNodesWithText("Usage: pwd").assertCountEquals(1)
+
+        rule.onNodeWithContentDescription("Recent Shell commands").performClick()
+        rule.onNodeWithText("Return to draft").performClick()
+        rule.onNodeWithText("unfinished draft").assertIsDisplayed()
+        rule.onAllNodesWithText("Usage: pwd").assertCountEquals(1)
     }
 }

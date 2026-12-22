@@ -2,6 +2,13 @@
 
 All notable changes are documented here.
 
+## 1.2.5 — Workshop Compass
+
+- Add a touch-friendly Recent commands menu that recalls Shell commands for editing and can return to the unsent draft.
+- Extend Fog Tile with a fourth step on borrowing two runtime-indexed elements safely.
+
+See the [Workshop Compass notes](docs/releases/v1.2.5.md).
+
 ## 1.2.4 — Field Notes
 
 - Add Fog Tile, a short interactive exercise on disjoint field borrows and whole-receiver borrowing.
